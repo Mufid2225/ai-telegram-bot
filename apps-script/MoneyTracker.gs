@@ -72,6 +72,11 @@ function doPost(e) {
       return jsonResponse({ ok: true, data: data });
     }
 
+    if (action.indexOf("rewards_") === 0) {
+      data = handleRewardsAction(ss, action, body);
+      return jsonResponse({ ok: true, data: data });
+    }
+
     switch (action) {
       case "get_context":
         data = handleGetContext(ss);
@@ -1149,6 +1154,189 @@ function ensureTargetSheets(ss) {
   }
 
   return { targetsSheet: targetsSheet, logsSheet: logsSheet };
+}
+
+// Microsoft Rewards voucher inventory and sales. Codes stay in the sheet and
+// every bot response uses a masked representation.
+var REWARD_PAYMENT_STATUSES = ["pending", "paid", "canceled"];
+var REWARD_VOUCHER_STATUSES = ["tersedia", "terjual"];
+
+function ensureRewardsSheets(ss) {
+  var style = getReferenceHeaderStyle(ss);
+  var sales = ss.getSheetByName("RewardsSales");
+  if (!sales) {
+    sales = ss.insertSheet("RewardsSales");
+    styleTargetHeaderRow(sales,
+      ["ID", "Produk", "Nominal Voucher", "Kode Voucher", "Akun Microsoft", "Tanggal Redeem", "Status Voucher", "Tanggal Jual", "Harga USD", "Kurs USD-IDR", "Nilai IDR", "Status Pembayaran", "Tanggal Dibayar", "Platform", "Catatan", "Sumber Kurs", "Tanggal Kurs"],
+      style, [105, 150, 125, 180, 150, 115, 110, 115, 105, 120, 130, 125, 115, 110, 220, 130, 110]);
+    sales.getRange("C2:C").setNumberFormat("#,##0.00");
+    sales.getRange("F2:F").setNumberFormat("yyyy-mm-dd");
+    sales.getRange("H2:H").setNumberFormat("yyyy-mm-dd");
+    sales.getRange("I2:I").setNumberFormat('"$"#,##0.00');
+    sales.getRange("J2:J").setNumberFormat("#,##0.0000");
+    sales.getRange("K2:K").setNumberFormat('"Rp "#,##0');
+    sales.getRange("M2:M").setNumberFormat("yyyy-mm-dd");
+    sales.getRange("Q2:Q").setNumberFormat("yyyy-mm-dd");
+  }
+  if (sales.getRange("R1").getDisplayValue() !== "Buyer") {
+    sales.getRange("R1").setValue("Buyer").setBackground(style.bg).setFontColor(style.fg).setFontFamily(style.fontFamily).setFontSize(style.fontSize).setFontWeight("bold");
+    sales.setColumnWidth(18, 170);
+  }
+  var summary = ss.getSheetByName("RewardsSummary");
+  var initializeSummary = !summary;
+  if (!summary) {
+    summary = ss.insertSheet("RewardsSummary");
+    styleTargetHeaderRow(summary, ["Ringkasan Microsoft Rewards"], style, [250]);
+  } else if (summary.getRange("A8").getDisplayValue() !== "Total terkumpul (USD, paid)" || summary.getRange("B8").getFormula()) {
+    initializeSummary = true;
+  }
+  if (initializeSummary) {
+    summary.getRange("A2:G1000").clearContent();
+    summary.getRange("A2:B8").setValues([
+      ["Voucher tersedia", 0],
+      ["Voucher terjual", 0],
+      ["Pembayaran pending", 0],
+      ["Pembayaran paid", 0],
+      ["Pembayaran canceled", 0],
+      ["Total terkumpul (IDR, paid)", 0],
+      ["Total terkumpul (USD, paid)", 0],
+    ]);
+    summary.getRange("A2:A8").setFontWeight("bold");
+    summary.getRange("B7").setNumberFormat('"Rp "#,##0');
+    summary.getRange("B8").setNumberFormat('"$"#,##0.00');
+    summary.getRange("A9").setValue("Penjualan (detail ada di tab RewardsSales)");
+    summary.getRange("A10:G10").setValues([["ID", "Produk", "Tanggal Jual", "Harga USD", "Nilai IDR", "Status Pembayaran", "Buyer"]]);
+    summary.getRange("C11:C").setNumberFormat("yyyy-mm-dd");
+    summary.getRange("D11:D").setNumberFormat('"$"#,##0.00');
+    summary.getRange("E11:E").setNumberFormat('"Rp "#,##0');
+  }
+  if (summary.getRange("G10").getDisplayValue() !== "Buyer") summary.getRange("G10").setValue("Buyer").setFontWeight("bold");
+  refreshRewardsSummary(summary, sales);
+  return sales;
+}
+
+function refreshRewardsSummary(summary, salesSheet) {
+  var last = salesSheet.getLastRow();
+  var rows = last < 2 ? [] : salesSheet.getRange(2, 1, last - 1, 18).getValues();
+  var available = 0, sold = 0, pending = 0, paid = 0, canceled = 0, paidIdr = 0, paidUsd = 0;
+  var soldRows = [];
+  for (var i = 0; i < rows.length; i++) {
+    var r = rows[i], voucherStatus = String(r[6] || "tersedia"), paymentStatus = String(r[11] || "");
+    if (voucherStatus === "tersedia") available++;
+    if (voucherStatus === "terjual") {
+      sold++;
+      soldRows.push([String(r[0] || ""), String(r[1] || ""), r[7] || "", Number(r[8]) || 0, Number(r[10]) || 0, paymentStatus, String(r[17] || "")]);
+    }
+    if (paymentStatus === "pending") pending++;
+    if (paymentStatus === "paid") { paid++; paidIdr += Number(r[10]) || 0; paidUsd += Number(r[8]) || 0; }
+    if (paymentStatus === "canceled") canceled++;
+  }
+  soldRows.reverse();
+  summary.getRange("B2:B8").setValues([[available], [sold], [pending], [paid], [canceled], [Math.round(paidIdr)], [paidUsd]]);
+  var clearRows = Math.max(summary.getMaxRows() - 10, 1);
+  summary.getRange(11, 1, clearRows, 7).clearContent();
+  if (soldRows.length) summary.getRange(11, 1, soldRows.length, 7).setValues(soldRows);
+}
+
+function handleRewardsAction(ss, action, params) {
+  var sheet = ensureRewardsSheets(ss);
+  if (action === "rewards_list" || action === "rewards_summary") {
+    refreshRewardsSummary(ss.getSheetByName("RewardsSummary"), sheet);
+    var last = sheet.getLastRow();
+    var rows = last < 2 ? [] : sheet.getRange(2, 1, last - 1, 18).getValues();
+    var items = rows.map(function(r, i) { return {
+      rowNumber: i + 2, id: String(r[0] || ""), product: String(r[1] || ""), denomination: Number(r[2]) || 0,
+      code: String(r[3] || ""), accountAlias: String(r[4] || ""), redeemedAt: formatDateCell(r[5]),
+      voucherStatus: String(r[6] || "tersedia"), soldAt: formatDateCell(r[7]), priceUsd: Number(r[8]) || 0,
+      fxRate: Number(r[9]) || 0, amountIdr: Number(r[10]) || 0, paymentStatus: String(r[11] || ""),
+      paidAt: formatDateCell(r[12]), platform: String(r[13] || ""), note: String(r[14] || ""),
+      fxSource: String(r[15] || ""), fxDate: formatDateCell(r[16]), buyer: String(r[17] || "")
+    }; }).filter(function(x) {
+      if (params && params.status && x.voucherStatus !== params.status) return false;
+      if (params && params.paymentStatus && x.paymentStatus !== params.paymentStatus) return false;
+      return true;
+    });
+    items.sort(function(a,b) { return b.rowNumber - a.rowNumber; });
+    var paid = items.filter(function(x) { return x.paymentStatus === "paid"; });
+    var summary = {
+      availableCount: items.filter(function(x) { return x.voucherStatus === "tersedia"; }).length,
+      soldCount: items.filter(function(x) { return x.voucherStatus === "terjual"; }).length,
+      pendingCount: items.filter(function(x) { return x.paymentStatus === "pending"; }).length,
+      paidCount: paid.length, canceledCount: items.filter(function(x) { return x.paymentStatus === "canceled"; }).length,
+      paidUsd: paid.reduce(function(sum,x) { return sum + x.priceUsd; }, 0),
+      paidIdr: paid.reduce(function(sum,x) { return sum + x.amountIdr; }, 0)
+    };
+    if (action === "rewards_summary") return { summary: summary, sales: items.filter(function(x) { return x.voucherStatus === "terjual"; }).slice(0, 30) };
+    return { items: items.slice(0, Math.min(Math.max(Number(params.limit) || 20, 1), 50)), total: items.length };
+  }
+  if (action === "rewards_create") {
+    var product = String(params.product || "").trim();
+    var code = String(params.code || "").trim();
+    var alias = String(params.accountAlias || "").trim();
+    if (!product || !code || !alias) throw new Error("Produk, kode voucher, dan alias akun wajib diisi.");
+    if (!/^[A-Za-z0-9][A-Za-z0-9-]{0,255}$/.test(code)) throw new Error("Format kode voucher tidak valid.");
+    var id = nextSequentialId(sheet, "RWD");
+    var row = sheet.getLastRow() + 1;
+    sheet.getRange(row, 1, 1, 18).setValues([[id, safeRewardText(product), Number(params.denomination) || "", safeRewardText(code), safeRewardText(alias),
+      params.redeemedAt || new Date(), "tersedia", "", "", "", "", "", "", "", safeRewardText(params.note || ""), "", "", ""]]);
+    styleDataRow(sheet, row, 18);
+    SpreadsheetApp.flush();
+    refreshRewardsSummary(ss.getSheetByName("RewardsSummary"), sheet);
+    return { id: id, rowNumber: row, voucherStatus: "tersedia" };
+  }
+  if (action === "rewards_sell" || action === "rewards_update") {
+    var idWanted = String(params.id || "").trim();
+    var found = findRewardById(sheet, idWanted);
+    if (!found) throw new Error("Voucher " + idWanted + " tidak ditemukan.");
+    var r = found.rowNumber;
+    if (action === "rewards_sell") {
+      if (found.voucherStatus !== "tersedia") throw new Error("Voucher ini sudah terjual.");
+      var usd = Number(params.priceUsd), rate = Number(params.fxRate);
+      if (!(usd > 0) || !(rate > 0)) throw new Error("Harga USD dan kurs wajib valid.");
+      sheet.getRange(r, 7, 1, 11).setValues([["terjual", params.soldAt || new Date(), usd, rate, Math.round(usd * rate), "pending", "", safeRewardText(params.platform || ""), safeRewardText(params.note || ""), safeRewardText(params.fxSource || ""), params.fxDate || ""]]);
+      sheet.getRange(r, 18).setValue(safeRewardText(params.buyer || ""));
+    } else {
+      if (params.expectedPaymentStatus && found.paymentStatus !== params.expectedPaymentStatus) throw new Error("Status pembayaran berubah sejak draft dibuat; muat ulang lalu coba lagi.");
+      if (params.paymentStatus && REWARD_PAYMENT_STATUSES.indexOf(params.paymentStatus) === -1) throw new Error("Status pembayaran tidak valid.");
+      if (params.paymentStatus) {
+        if (found.voucherStatus !== "terjual") throw new Error("Voucher belum berstatus terjual.");
+        sheet.getRange(r, 12).setValue(params.paymentStatus);
+        sheet.getRange(r, 13).setValue(params.paymentStatus === "paid" ? (params.paidAt || new Date()) : "");
+      }
+      if (params.note !== undefined) sheet.getRange(r, 15).setValue(safeRewardText(params.note));
+      if (params.buyer !== undefined) sheet.getRange(r, 18).setValue(safeRewardText(params.buyer));
+    }
+    SpreadsheetApp.flush();
+    refreshRewardsSummary(ss.getSheetByName("RewardsSummary"), sheet);
+    return findRewardById(sheet, idWanted);
+  }
+  throw new Error("Aksi Rewards tidak dikenal: " + action);
+}
+
+function findRewardById(sheet, id) {
+  var last = sheet.getLastRow();
+  if (last < 2) return null;
+  var rows = sheet.getRange(2, 1, last - 1, 18).getValues();
+  for (var i = 0; i < rows.length; i++) if (String(rows[i][0]).toLowerCase() === id.toLowerCase()) {
+    var r = rows[i];
+    return { rowNumber: i + 2, id: String(r[0]), product: String(r[1]), denomination: Number(r[2]) || 0,
+      code: String(r[3]), accountAlias: String(r[4]), redeemedAt: formatDateCell(r[5]), voucherStatus: String(r[6]),
+      soldAt: formatDateCell(r[7]), priceUsd: Number(r[8]) || 0, fxRate: Number(r[9]) || 0, amountIdr: Number(r[10]) || 0,
+      paymentStatus: String(r[11] || ""), paidAt: formatDateCell(r[12]), platform: String(r[13] || ""), note: String(r[14] || ""),
+      fxSource: String(r[15] || ""), fxDate: formatDateCell(r[16]), buyer: String(r[17] || "") };
+  }
+  return null;
+}
+
+function formatDateCell(value) {
+  if (!value) return "";
+  if (Object.prototype.toString.call(value) === "[object Date]" && !isNaN(value.getTime())) return Utilities.formatDate(value, Session.getScriptTimeZone(), "yyyy-MM-dd");
+  return String(value);
+}
+
+function safeRewardText(value) {
+  var text = String(value == null ? "" : value);
+  return /^[=+@]/.test(text) ? "'" + text : text;
 }
 
 function styleDataRow(sheet, rowNum, colCount) {

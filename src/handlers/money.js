@@ -32,6 +32,12 @@ const MONEY_TOOL_NAMES = new Set([
   "money_get_income_overview",
   "money_propose_update_allocations",
   "money_get_usage",
+  "rewards_list",
+  "rewards_help",
+  "rewards_summary",
+  "rewards_propose_create",
+  "rewards_propose_sell",
+  "rewards_propose_payment",
 ]);
 
 const moneyTools = tools.filter((t) => MONEY_TOOL_NAMES.has(t.function.name));
@@ -133,6 +139,29 @@ export async function handleTargetCommand({ ctx, callAI, pool, sheetsService, pe
 }
 
 export function registerMoneyHandlers(bot, { config, callAI, pool, sheetsService, pendingStore, reminderStore, dateStr }) {
+  bot.command("rewards", async (ctx) => {
+    const input = String(ctx.message?.text || "").replace(/^\/rewards(?:@\S+)?\s*/i, "").trim();
+    const toolContext = { userId: String(ctx.from.id), pool, sheetsService, pendingStore, reminderStore };
+    await runWithTyping({
+      ctx,
+      task: () => input
+        ? callAI([
+            { role: "system", content: buildSystemPrompt(
+              `Mode: /rewards Microsoft Rewards. Hari ini: ${dateStr}. Jika ditanya kolom atau cara mengisi, gunakan rewards_help. Semua perubahan wajib lewat rewards_propose_* untuk konfirmasi Simpan/Batal. Gunakan rewards_list atau rewards_summary untuk membaca. Untuk menambah voucher, minta produk, kode lengkap, dan alias akun; kode lengkap hanya boleh ada dalam draft internal/tool, jangan pernah tampilkan ke user. Daftar hanya menampilkan kode tersamarkan. Untuk menjual voucher, cari ID dengan rewards_list dahulu, lalu rewards_propose_sell dengan harga USD, nama/alias buyer, dan tanggal jual yang disebut user; kurs USD/IDR diambil otomatis. Untuk status pembayaran, rewards_propose_payment. Jangan berasumsi user meminta perubahan bila hanya bertanya.`
+            ) },
+            { role: "user", content: input },
+          ], ctx, { tools: moneyTools, executeTool, toolContext })
+        : sheetsService.getRewardsSummary({}).then((result) => {
+            const s = result?.summary || {};
+            return `📊 Ringkasan Microsoft Rewards\n- Tersedia: ${s.availableCount || 0}\n- Terjual: ${s.soldCount || 0}\n- Pending: ${s.pendingCount || 0}\n- Paid: ${s.paidCount || 0}\n- Canceled: ${s.canceledCount || 0}\n- Terkumpul paid: $${Number(s.paidUsd || 0).toFixed(2)} / Rp ${Math.round(s.paidIdr || 0).toLocaleString("id-ID")}`;
+          }),
+      onError: (error) => {
+        console.error("/rewards error:", error);
+        return formatFriendlyError(error, "membaca atau mengelola Rewards");
+      },
+      getPendingAction: () => toolContext.pendingAction,
+    });
+  });
   bot.command("target", (ctx) =>
     handleTargetCommand({ ctx, callAI, pool, sheetsService, pendingStore, reminderStore, dateStr })
   );

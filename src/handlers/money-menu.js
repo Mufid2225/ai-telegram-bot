@@ -58,6 +58,9 @@ export function moneyHubView() {
             { text: "💰 Cek Sisa Bulan Lalu", callback_data: "menu:surplus" },
           ],
           [
+            { text: "🎟 Microsoft Rewards", callback_data: "menu:rewards" },
+          ],
+          [
             { text: "« Menu Utama", callback_data: "menu:home" },
           ],
         ],
@@ -269,6 +272,16 @@ async function surplusView(sheetsService) {
 }
 
 export function resolveMoneyMenuTask(action, sheetsService) {
+  if (action === "rewards") return async () => {
+    const result = await sheetsService.getRewardsSummary({});
+    const s = result?.summary || {};
+    const sales = result?.sales || [];
+    const lines = sales.slice(0, 12).map((x) => `#${x.id} | ${x.product} | buyer ${x.buyer || "-"} | ${x.soldAt} | $${Number(x.priceUsd || 0).toFixed(2)} | ${x.paymentStatus}`);
+    return {
+      text: `🎟 Microsoft Rewards\n\nTersedia: ${s.availableCount || 0} | Terjual: ${s.soldCount || 0}\nPending: ${s.pendingCount || 0} | Paid: ${s.paidCount || 0} | Canceled: ${s.canceledCount || 0}\nTerkumpul (paid): $${Number(s.paidUsd || 0).toFixed(2)} / Rp ${Math.round(s.paidIdr || 0).toLocaleString("id-ID")}\n\nPenjualan terbaru:\n${lines.join("\n") || "Belum ada penjualan."}\n\nKelola dengan /rewards. Kode voucher tidak ditampilkan di sini.`.slice(0, 4000),
+      extra: { reply_markup: { inline_keyboard: [navRow("menu:rewards")] } },
+    };
+  };
   if (action === "summary") return () => summaryView(sheetsService);
   if (action.startsWith("expenses:")) return () => expensesView(sheetsService, action.split(":")[1]);
   if (action === "income") return () => incomeView(sheetsService);

@@ -50,5 +50,10 @@ export function createSheetsService(config, fetchImpl = fetch) {
     addTargetDeposit: (payload) => request("targets_add_deposit", payload),
     updateTarget: (payload) => request("targets_update", payload),
     deleteTargetLog: (payload) => request("targets_delete_log", payload),
+    listRewards: (filters = {}) => request("rewards_list", filters),
+    getRewardsSummary: (filters = {}) => request("rewards_summary", filters),
+    createReward: (payload) => request("rewards_create", payload),
+    sellReward: (payload) => request("rewards_sell", payload),
+    updateReward: (payload) => request("rewards_update", payload),
   };
 }

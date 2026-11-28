@@ -92,6 +92,18 @@ export function normalizeExpenseItem(item, options, defaultDate = todayIso()) {
 }
 
 export function formatDraftPreview(kind, payload) {
+  if (kind === "rewards_create") {
+    const code = String(payload.code || "");
+    const visible = Math.min(4, Math.ceil(code.length / 4));
+    const masked = code.length > 4 ? `${code.slice(0, visible)}••••${code.slice(-visible)}` : "••••";
+    return `📝 Draft Tambah Voucher Rewards:\n- Produk: ${payload.product}\n- Nominal: ${payload.denomination || "-"}\n- Kode: ${masked}\n- Akun Microsoft: ${payload.accountAlias}\n- Tanggal redeem: ${payload.redeemedAt}\n- Status: tersedia`;
+  }
+  if (kind === "rewards_sell") {
+    return `📝 Draft Jual Voucher Rewards ${payload.id}:\n- Tanggal jual: ${payload.soldAt}\n- Buyer: ${payload.buyer || "-"}\n- Harga: $${Number(payload.priceUsd).toFixed(2)}\n- Kurs USD/IDR: ${Number(payload.fxRate).toLocaleString("id-ID")} (${payload.fxSource}, ${payload.fxDate})\n- Konversi: Rp ${Math.round(payload.amountIdr).toLocaleString("id-ID")}\n- Platform: ${payload.platform}\n- Status pembayaran awal: pending`;
+  }
+  if (kind === "rewards_update") {
+    return `📝 Draft Ubah Pembayaran Voucher ${payload.id}:\n- Status: ${payload.expectedPaymentStatus || "-"} → ${payload.paymentStatus}\n- Tanggal dibayar: ${payload.paidAt || "-"}`;
+  }
   if (kind === "add_expenses") {
     const lines = payload.items.map(
       (it, idx) =>
@@ -289,6 +301,21 @@ export function formatExpensesList(expenses, label = "") {
 
 export async function executeConfirmedAction(action, sheetsService) {
   const { kind, payload } = action;
+  if (kind === "rewards_create") {
+    const res = await sheetsService.createReward(payload);
+    const code = String(payload.code || "");
+    const visible = Math.min(4, Math.ceil(code.length / 4));
+    const masked = code.length > 4 ? `${code.slice(0, visible)}••••${code.slice(-visible)}` : "••••";
+    return `Voucher ${res.id} (${payload.product}) tersimpan dengan status tersedia. Kode: ${masked}.`;
+  }
+  if (kind === "rewards_sell") {
+    await sheetsService.sellReward(payload);
+    return `Voucher ${payload.id} tercatat terjual kepada ${payload.buyer || "buyer belum dicatat"} pada ${payload.soldAt} seharga $${Number(payload.priceUsd).toFixed(2)} (Rp ${Math.round(payload.amountIdr).toLocaleString("id-ID")}); pembayaran pending.`;
+  }
+  if (kind === "rewards_update") {
+    await sheetsService.updateReward(payload);
+    return `Status pembayaran voucher ${payload.id} diperbarui menjadi ${payload.paymentStatus}.`;
+  }
   if (kind === "add_expenses") {
     const res = await sheetsService.addExpenses(payload.items);
     const rowsLabel = res?.addedRows?.length ? ` (baris ${res.addedRows.join(", ")})` : "";

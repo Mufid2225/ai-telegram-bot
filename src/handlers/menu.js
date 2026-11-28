@@ -15,6 +15,7 @@ export const BOT_COMMANDS = [
   { command: "pengeluaran", description: "Daftar pengeluaran terbaru" },
   { command: "catat", description: "Catat pengeluaran atau income" },
   { command: "target", description: "Lihat & kelola target tabungan" },
+  { command: "rewards", description: "Kelola voucher Microsoft Rewards" },
   { command: "catatan", description: "Lihat catatan & tugas tersimpan" },
   { command: "remind", description: "Lihat reminder & deadline aktif" },
   { command: "tugas", description: "Lihat daftar tugas" },
@@ -47,6 +48,9 @@ export function homeKeyboard() {
   return [
     [
       { text: "💰 MoneyTracker", callback_data: "menu:money" },
+    ],
+    [
+      { text: "🎟 Microsoft Rewards", callback_data: "menu:rewards" },
     ],
     [
       { text: "📝 Catatan & Tugas", callback_data: "menu:notes" },

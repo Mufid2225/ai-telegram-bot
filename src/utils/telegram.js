@@ -33,6 +33,9 @@ const MONEY_PENDING_KINDS = new Set([
   "update_target",
   "delete_target_log",
   "update_allocations",
+  "rewards_create",
+  "rewards_sell",
+  "rewards_update",
 ]);
 
 export function buildConfirmExtra(pendingAction) {

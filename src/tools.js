@@ -12,6 +12,7 @@ import { researchTools, executeResearchTool } from "./tools/research.js";
 import { infoTools, executeInfoTool } from "./tools/info.js";
 import { targetTools, executeTargetTool } from "./tools/targets.js";
 import { moneyExtraTools, executeMoneyExtraTool } from "./tools/money-extra.js";
+import { rewardsTools, executeRewardsTool } from "./tools/rewards.js";
 import { redactSecrets } from "./utils/errors.js";
 
 function fnTool(name, description, properties, required = []) {
@@ -211,6 +212,7 @@ export const tools = [
   ...infoTools,
   ...targetTools,
   ...moneyExtraTools,
+  ...rewardsTools,
 ];
 
 function getCurrentTime(format = "full") {
@@ -407,6 +409,8 @@ export async function executeTool(name, args = {}, context = {}) {
         await deleteFacts(context.userId, args.entity, args.attribute || null, context.pool);
         return `Fakta "${args.entity}"${args.attribute ? ` (${args.attribute})` : ""} dihapus.`;
       default: {
+        const rewardsResult = await executeRewardsTool(name, args, context);
+        if (rewardsResult !== null) return rewardsResult;
         const targetResult = await executeTargetTool(name, args, context);
         if (targetResult !== null) return targetResult;
         const extraMoneyResult = await executeMoneyExtraTool(name, args, context);
