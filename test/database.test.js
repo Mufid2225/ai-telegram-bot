@@ -1,6 +1,10 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { createDatabase } from "../src/database.js";
+import pool, { createDatabase } from "../src/database.js";
+
+test("default pool exposes transactions for reminder confirmation", () => {
+  assert.equal(typeof pool.transaction, "function");
+});
 
 test("createDatabase creates required tables and returns lastInsertRowid", async () => {
   const db = createDatabase(":memory:");

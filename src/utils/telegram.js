@@ -1,3 +1,24 @@
+import { voucherImage } from "../services/voucher-channel.js";
+import { uploadVoucherPreview } from "../services/telegram-photo.js";
+
+export async function editView(ctx, text, extra) {
+  try {
+    return await ctx.editMessageText(text, extra);
+  } catch (error) {
+    const description = error?.response?.description || error?.message || '';
+    if (!/message is not modified/i.test(description)) throw error;
+    return false;
+  }
+}
+
+export async function updateMenu(ctx, text, extra, feedback) {
+  const previous = ctx.callbackQuery?.message;
+  const unchanged = previous?.text === text &&
+    JSON.stringify(previous.reply_markup) === JSON.stringify(extra?.reply_markup);
+  await ctx.answerCbQuery(unchanged ? 'Data masih sama.' : feedback).catch(() => {});
+  if (!unchanged) return editView(ctx, text, extra);
+}
+
 export function splitTelegramText(text, limit = 4000) {
   const value = String(text ?? "");
   if (!value) return [];
@@ -36,11 +57,19 @@ const MONEY_PENDING_KINDS = new Set([
   "rewards_create",
   "rewards_sell",
   "rewards_update",
+  "rewards_account_create",
+  "rewards_account_update",
 ]);
 
 export function buildConfirmExtra(pendingAction) {
   if (!pendingAction?.id) return undefined;
-  const prefix = !pendingAction.kind || MONEY_PENDING_KINDS.has(pendingAction.kind) ? "money" : "action";
+  if (pendingAction.kind === 'reminder_create') {
+    const buttons = [];
+    if (pendingAction.payload?.publicMessage && pendingAction.payload?.channelId) buttons.push({ text: '✅ Simpan & Channel', callback_data: `reminder:channel:${pendingAction.id}` });
+    buttons.push({ text: '✅ Simpan', callback_data: `reminder:private:${pendingAction.id}` }, { text: '❌ Batal', callback_data: `reminder:cancel:${pendingAction.id}` });
+    return { reply_markup: { inline_keyboard: [buttons] } };
+  }
+  const prefix = pendingAction.kind === "routine_create" ? "routine" : pendingAction.kind === "router_publication" ? "routerpub" : !pendingAction.kind || MONEY_PENDING_KINDS.has(pendingAction.kind) ? "money" : "action";
   return {
     reply_markup: {
       inline_keyboard: [[
@@ -51,9 +80,36 @@ export function buildConfirmExtra(pendingAction) {
   };
 }
 
-export async function replyMaybeWithConfirm(ctx, text, pendingAction) {
-  const chunks = splitTelegramText(text);
-  const extra = buildConfirmExtra(pendingAction);
+export async function replyMaybeWithConfirm(ctx, text, pendingAction, uploadPhoto = uploadVoucherPreview) {
+  const chunks = splitTelegramText(pendingAction?.kind === 'reminder_create' ? pendingAction.summaryText : text);
+  let extra = buildConfirmExtra(pendingAction);
+  if (pendingAction?.previewWarning) await ctx.reply(pendingAction.previewWarning);
+  const preview = pendingAction?.payload?.channelPreview;
+  if (preview) {
+    let stage = "baca gambar";
+    try {
+      const image = await voucherImage();
+      if (image.hash !== preview.hash) throw new Error("Gambar berubah");
+      stage = "kirim foto Telegram";
+      const sent = await uploadPhoto(ctx.telegram, ctx.chat.id, image.bytes, preview.caption);
+      const fileId = sent?.photo?.at(-1)?.file_id;
+      if (!fileId) throw new Error("Telegram tidak mengembalikan identitas foto");
+      stage = "simpan status preview";
+      pendingAction.pendingStore.bindMessage?.(pendingAction.id, pendingAction.userId, sent.message_id);
+      preview.shown = true;
+      preview.fileId = fileId;
+      if (!await pendingAction.pendingStore.updatePendingPayload(pendingAction.id, pendingAction.userId, pendingAction.payload)) throw new Error("Draft tidak aktif");
+      extra.reply_markup.inline_keyboard.unshift([{ text: "✅ Simpan & Channel", callback_data: `voucher:channel:${pendingAction.id}` }]);
+    } catch (error) {
+      const rawCode = error?.code || error?.cause?.code;
+      const code = typeof rawCode === "string" && /^(?:ETIMEDOUT|ECONNRESET|ECONNREFUSED|ENOTFOUND|EAI_AGAIN|EPIPE|ENOENT)$/.test(rawCode) ? rawCode : "tidak tersedia";
+      const http = Number(error?.response?.error_code);
+      console.error(`Preview voucher gagal: tahap=${stage}; kode=${code}; telegram=${http >= 400 && http <= 599 ? http : "tidak tersedia"}`);
+      await ctx.reply(stage === "simpan status preview"
+        ? "Foto preview terkirim, tetapi draft tidak dapat disiapkan untuk channel. Buat draft baru untuk mencoba lagi."
+        : "Preview foto tidak tersedia. Simpan biasa tetap bisa; buat draft baru untuk mencoba preview channel lagi.");
+    }
+  }
   for (let i = 0; i < chunks.length; i++) {
     const isLast = i === chunks.length - 1;
     await ctx.reply(chunks[i], isLast && extra ? extra : undefined);
@@ -163,8 +219,9 @@ export async function runWithTyping({
   try {
     const result = await task();
     const text = formatText(result);
-    if (text) {
-      await replyMaybeWithConfirm(ctx, text, getPendingAction());
+    const pendingAction = getPendingAction();
+    if (text || pendingAction?.kind === 'reminder_create') {
+      await replyMaybeWithConfirm(ctx, text, pendingAction);
     }
     return result;
   } catch (error) {

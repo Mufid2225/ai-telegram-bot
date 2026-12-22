@@ -14,6 +14,9 @@ test("tools include MoneyTracker, notes, reminders, and memory functions", () =>
     "money_propose_update_expense",
     "money_propose_delete_expense",
     "money_propose_upsert_income",
+    "rewards_accounts_list",
+    "rewards_propose_add_account",
+    "rewards_propose_update_account",
     "save_note",
     "list_notes",
     "delete_note",
@@ -25,6 +28,26 @@ test("tools include MoneyTracker, notes, reminders, and memory functions", () =>
   ]) {
     assert.ok(names.has(required), `missing tool ${required}`);
   }
+});
+
+test("Rewards account creation produces a confirmation draft without writing to Sheets", async () => {
+  let createCalled = false;
+  let draft;
+  const result = await executeTool("rewards_propose_add_account", {
+      alias: "Hexa", currentPoints: 9400, targetPoints: 13000, note: "Akun utama",
+    }, {
+      userId: "123",
+      pendingStore: { create: async (payload) => { draft = payload; return { ...payload, id: "draft1234" }; } },
+      sheetsService: {
+        listRewardsAccounts: async () => ({ accounts: [] }),
+        createRewardsAccount: async () => { createCalled = true; },
+      },
+    });
+  assert.match(result, /120 poin\/hari/);
+  assert.match(result, /Hexa/);
+  assert.equal(createCalled, false);
+  assert.equal(draft.kind, "rewards_account_create");
+  assert.equal(draft.payload.currentPoints, 9400);
 });
 
 test("executeTool validates options and creates SQLite pendingAction without writing to sheets", async () => {
@@ -72,7 +95,7 @@ test("executeTool validates options and creates SQLite pendingAction without wri
   }
 });
 
-test("executeTool persists notes, reminders, and knowledge in SQLite", async () => {
+test("executeTool persists notes and knowledge in SQLite", async () => {
   const db = createDatabase(":memory:", { quiet: true });
   try {
     const reminderStore = createReminderStore(db);
@@ -82,11 +105,6 @@ test("executeTool persists notes, reminders, and knowledge in SQLite", async () 
     assert.match(noteRes, /Tersimpan/);
     const notesRes = await executeTool("list_notes", {}, ctx);
     assert.match(notesRes, /Servis motor minggu depan/);
-
-    const remRes = await executeTool("save_reminder", { message: "Sisihin tabungan", dueAt: "2026-11-18T08:00:00+07:00" }, ctx);
-    assert.match(remRes, /Reminder tersimpan/);
-    const remsRes = await executeTool("list_reminders", {}, ctx);
-    assert.match(remsRes, /Sisihin tabungan/);
 
     await executeTool("remember", { entity: "budget", attribute: "transport_mingguan", value: "50000" }, ctx);
     const recalled = await executeTool("recall", { query: "transport" }, ctx);

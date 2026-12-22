@@ -36,7 +36,7 @@
 
 ---
 
-## 4. Google Apps Script Additions ([apps-script/MoneyTracker.gs](file:///c:/Project/ai-telegram-bot/apps-script/MoneyTracker.gs))
+## 4. Google Apps Script Additions ([apps-script/MoneyTracker.gs](../../../apps-script/MoneyTracker.gs))
 
 Add 3 `doPost` actions under `SHEET_API_SECRET` authentication:
 

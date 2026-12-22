@@ -9,6 +9,9 @@
 - **Tes:** `npm test` (`node --test`, 100% offline tanpa dependensi jaringan; gunakan mock `fetch`, SQLite `:memory:`, dan direktori sementara `fs.mkdtemp`)
 
 ## Peta File Penting
+- [Konteks dan tugas](docs/konteks-dan-tugas.md) menjelaskan batas riwayat, pemulihan panel, dan tes regresi. Gunakan `conversationContext` untuk konteks AI agar pesan yang dikecualikan tidak muncul lagi.
+- `src/handlers/revise.js` memisahkan revisi dari permintaan baru. `src/services/task-plan.js` memisahkan tugas independen dan `src/services/chat-jobs.js` menjalankan antrean. Retry panel tidak boleh menjalankan ulang tindakan.
+- `MESSAGE.md`: Panduan format untuk semua pesan bot. Baca dan terapkan saat membuat atau mengubah pesan, menu, jawaban chat, loading, konfirmasi, atau error; perubahan panduan saja tidak mengubah perilaku runtime.
 - `SOUL.md`: Konfigurasi persona, gaya bicara, & aturan perilaku runtime bot Nerissa (dibaca setiap giliran via `src/utils/soul.js`).
 - `src/index.js`: Entry point Telegraf, inisialisasi store & service, registrasi menu command (`setMyCommands`), startup reminder poller, health check HTTP server, dan graceful shutdown.
 - `src/config.js`: Validasi env dari `.env.local` (`override: true`) + fallback otomatis ke environment OS untuk kredensial opsional (`SHEET_*`, `TRELLO_*`, `NOTION_API_KEY`, `SUPERHUMAN_API_TOKEN`, `KB_DIR`).
@@ -31,7 +34,7 @@
   - `market.js`: `/saham`, `/ekonomi`, `/cari`, `/test`.
 - `src/services/`:
   - `ai.js`: Klien OpenAI-compatible router dengan multi-step tool-calling loop, retry/backoff, dan `stripMarkdown`.
-  - `pending.js`: Store SQLite `pending_actions` terpadu (klaim atomik `claimForExecution`, `superseded` draft lama, TTL).
+  - `pending.js`: Store SQLite `pending_actions` terpadu (klaim atomik `claimForExecution`, `superseded` hanya untuk draft yang direvisi, TTL).
   - `workspace.js`: Store SQLite `active_context` (target kerja terakhir per user) & `callback_refs` (hash ref 8-karakter agar `callback_data` selalu `<= 64` byte).
   - `sheets.js`, `calendar.js`, & `money.js`: Integrasi `MoneyTracker` Google Sheets & `Google Calendar` via shared Apps Script bridge (`apps-script/MoneyTracker.gs`).
   - `trello.js`: Klien REST Trello v1 (board/list overview terpaginasi, deteksi nama list duplikat, pencarian card, create/move/archive card).

@@ -93,7 +93,7 @@ Columns (`A:G`):
 
 ---
 
-## 5. Google Apps Script Additions ([apps-script/MoneyTracker.gs](file:///c:/Project/ai-telegram-bot/apps-script/MoneyTracker.gs))
+## 5. Google Apps Script Additions ([apps-script/MoneyTracker.gs](../../../apps-script/MoneyTracker.gs))
 
 Add 6 new `doPost` actions under the existing `SHEET_API_SECRET` check:
 

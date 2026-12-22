@@ -1,12 +1,15 @@
+import { logFailure } from '../utils/diagnostics.js';
 import dayjs from "dayjs";
 import { normalizeMonthName } from "../services/money.js";
 import { getFinanceChartImage } from "../services/chart.js";
 import { formatFriendlyError } from "../utils/errors.js";
-import { runWithProgress } from "../utils/telegram.js";
+import { editView, runWithProgress } from "../utils/telegram.js";
 import { sendFinanceChart } from "./money.js";
 import { createWorkspaceStore } from "../services/workspace.js";
+import { formatReminderStatus } from "../services/reminder.js";
 import { handleWorkspaceMenuAction } from "./workspace-menu.js";
 import { infoKeyboard, handleInfoMenuCallback } from "./info-menu.js";
+import { routerKeyboard, handleRouterMenu } from "./router-menu.js";
 import { moneyHubView, incomePickerView, usagePickerView, resolveMoneyMenuTask } from "./money-menu.js";
 
 export const BOT_COMMANDS = [
@@ -16,6 +19,15 @@ export const BOT_COMMANDS = [
   { command: "catat", description: "Catat pengeluaran atau income" },
   { command: "target", description: "Lihat & kelola target tabungan" },
   { command: "rewards", description: "Kelola voucher Microsoft Rewards" },
+  { command: "voucher", description: "Lihat dan bagikan daftar voucher" },
+  { command: "voucherstatus", description: "Periksa status pengiriman voucher" },
+  { command: "routine", description: "Atur jadwal Open dan Close channel" },
+  { command: "routinestatus", description: "Periksa jadwal Routine" },
+  { command: "9router", description: "Jadwalkan ringkasan usage channel" },
+  { command: "9routerstatus", description: "Periksa jadwal laporan 9Router" },
+  { command: "summarystatus", description: "Ringkasan status aktivitas terjadwal" },
+  { command: "riwayat", description: "Lihat riwayat Voucher, Routine, dan 9Router" },
+  { command: "notifikasi", description: "Cek kiriman gagal, terlewat, atau belum pasti" },
   { command: "catatan", description: "Lihat catatan & tugas tersimpan" },
   { command: "remind", description: "Lihat reminder & deadline aktif" },
   { command: "tugas", description: "Lihat daftar tugas" },
@@ -69,6 +81,7 @@ export function homeKeyboard() {
     ],
     [
       { text: "➡️ Info & Riset", callback_data: "menu:page:info" },
+      { text: "➡️ 9Router", callback_data: "menu:page:router" },
     ],
     [
       { text: "📖 Panduan Pakai", callback_data: "menu:help" },
@@ -88,6 +101,7 @@ async function homeView({
   notionService,
   superhumanService,
   kbService,
+  routerHealth,
 } = {}) {
   let notesCount = 0;
   let dueSoonCount = 0;
@@ -131,17 +145,18 @@ async function homeView({
 
   const dueSuffix = dueSoonCount > 0 ? ` (${dueSoonCount} deadline dekat)` : "";
   const integrationsLine = readyServices.length ? readyServices.join(" • ") : "Catatan & Memori Lokal";
+  const routerLine = routerHealth ? `\n• 🌐 ${await routerHealth().catch(() => "9Router: status tidak tersedia.")}` : "";
 
   return {
     text:
       `✨ Nerissa Personal Hub\n` +
       `🗓️ ${formatNowHeader()}\n\n` +
-      `📊 Status Cepat:\n` +
+      `📊 Status Cepat\n━━━━━━━━━━━━━━━━━━━━\n` +
       `• 📝 Catatan & Tugas: ${notesCount} tersimpan${dueSuffix}\n` +
       `• ⏰ Reminder Aktif: ${remindersCount} pengingat terjadwal\n` +
       `• 🎯 Konteks Terakhir: ${activeLabel}\n` +
-      `• 🔌 Integrasi Siap: ${integrationsLine}\n\n` +
-      `💡 Pintasan:\n` +
+      `• 🔌 Integrasi Siap: ${integrationsLine}${routerLine}\n\n` +
+      `💡 Pintasan\n━━━━━━━━━━━━━━━━━━━━\n` +
       `• Chat langsung untuk tanya budget, cek jadwal kosong, atau kelola task\n` +
       `• Kirim foto struk / QRIS untuk otomatis dibuatkan draft pengeluaran\n` +
       `• Pilih tombol di bawah untuk jelajahi data live:`,
@@ -168,6 +183,9 @@ function helpView() {
       "• \"Ingetin besok jam 8 pagi sisihin tabungan\"\n" +
       "• \"Catat: minggu depan servis motor\"\n" +
       "• /catatan & /remind — Cek daftar catatan & pengingat aktif\n\n" +
+      "• /summarystatus — Cek status Routine dan laporan 9Router untuk hari ini, 7 hari, atau 30 hari\n" +
+      "• /riwayat — Lihat aktivitas Voucher, Routine, dan 9Router selama 7 hari terakhir\n" +
+      "• /notifikasi · Cek kiriman gagal, terlewat, atau belum pasti\n\n" +
       "4️⃣ Google Calendar, Workspace & Knowledge Base\n" +
       "• Pilih Google Calendar / Trello / Notion / Superhuman Docs / KB di /menu untuk cek data live\n" +
       "• Setelah dibuka, langsung ketik perintah natural (mis. \"jadwalin rapat besok 10.00-11.00\" atau \"pindah card ... ke In Progress\")\n\n" +
@@ -226,7 +244,7 @@ async function remindersView(pool, reminderStore, userId) {
     parts.push(
       "⏰ Reminder Terjadwal:\n" +
       scheduled
-        .map((r) => `- #${r.id} (${new Date(r.due_at).toLocaleString("id-ID", { dateStyle: "medium", timeStyle: "short" })}): ${r.message}`)
+        .map((r) => `- #${r.id} (${new Date(r.due_at).toLocaleString("id-ID", { dateStyle: "medium", timeStyle: "short" })}): ${r.message}${formatReminderStatus(r)}`)
         .join("\n")
     );
   }
@@ -250,12 +268,8 @@ async function remindersView(pool, reminderStore, userId) {
   };
 }
 
-async function safeEdit(ctx, view) {
-  try {
-    await ctx.editMessageText(view.text, view.extra);
-  } catch (err) {
-    if (!String(err?.message || "").includes("message is not modified")) throw err;
-  }
+function safeEdit(ctx, view) {
+  return editView(ctx, view.text, view.extra);
 }
 
 export async function handleMenuCallback({
@@ -272,6 +286,7 @@ export async function handleMenuCallback({
   kbService,
   calendarService,
   inputStore,
+  routerHealth,
   stepMs = 100,
   finishDelayMs = 0,
 }) {
@@ -283,9 +298,9 @@ export async function handleMenuCallback({
   const userId = String(ctx.from.id);
 
   // Navigasi halaman info: ganti tombol saja in-place, tanpa memuat ulang teks.
-  if (action === "page:info" || action === "page:home") {
+  if (action === "page:info" || action === "page:home" || action === "page:router") {
     await ctx.answerCbQuery();
-    const keyboard = action === "page:info" ? infoKeyboard() : homeKeyboard();
+    const keyboard = action === "page:info" ? infoKeyboard() : action === "page:router" ? routerKeyboard() : homeKeyboard();
     try {
       await ctx.editMessageReplyMarkup({ inline_keyboard: keyboard });
     } catch (err) {
@@ -293,6 +308,11 @@ export async function handleMenuCallback({
         await ctx.answerCbQuery("Gagal mengubah tombol. Ketik /menu untuk membuka ulang.");
       }
     }
+    return;
+  }
+
+  if (action.startsWith("router:")) {
+    await handleRouterMenu({ ctx, action: action.slice(7), userId, inputStore, stepMs, finishDelayMs });
     return;
   }
 
@@ -354,6 +374,7 @@ export async function handleMenuCallback({
     notionService,
     superhumanService,
     kbService,
+    routerHealth,
   };
   if (action === "home") return await safeEdit(ctx, await homeView(homeDeps));
   if (action === "money") return await safeEdit(ctx, moneyHubView());
@@ -407,6 +428,7 @@ export function registerMenuHandlers(bot, {
   kbService,
   calendarService,
   inputStore,
+  routerHealth,
 }) {
   const sendHome = async (ctx) => {
     const wsStore = workspaceStore || (pool?.query ? createWorkspaceStore(pool) : null);
@@ -421,6 +443,7 @@ export function registerMenuHandlers(bot, {
       notionService,
       superhumanService,
       kbService,
+      routerHealth,
     });
     await ctx.reply(view.text, view.extra);
   };
@@ -445,10 +468,11 @@ export function registerMenuHandlers(bot, {
         kbService,
         calendarService,
         inputStore,
+        routerHealth,
       });
     } catch (error) {
-      console.error("Menu callback error:", error);
-      await ctx.answerCbQuery(`Error: ${error.message}`).catch(() => {});
+      logFailure('Menu callback', error);
+      await ctx.answerCbQuery('Permintaan gagal. Periksa status sebelum mencoba lagi.').catch(() => {});
     }
   });
 }

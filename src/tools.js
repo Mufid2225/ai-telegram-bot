@@ -14,6 +14,9 @@ import { targetTools, executeTargetTool } from "./tools/targets.js";
 import { moneyExtraTools, executeMoneyExtraTool } from "./tools/money-extra.js";
 import { rewardsTools, executeRewardsTool } from "./tools/rewards.js";
 import { redactSecrets } from "./utils/errors.js";
+import { routerResult, routerStatus } from "./handlers/router-menu.js";
+import { parseRouterDateRange } from "./services/router.js";
+import { normalizeDueAt, formatReminderStatus } from "./services/reminder.js";
 
 function fnTool(name, description, properties, required = []) {
   const parameters = { type: "object", properties };
@@ -33,6 +36,12 @@ export const tools = [
     { expression: { type: "string", description: "Math expression (e.g. '300000 / 4 - 50000')" } },
     ["expression"]
   ),
+  fnTool("router_get_usage", "Read 9Router usage and estimated recorded cost; not MoneyTracker. Dates are DD-MM-YYYY or DD-MM-YYYY sampai DD-MM-YYYY in WIB.", {
+    period: { type: "string", enum: ["today", "24h", "7d", "30d", "60d", "all"], description: "Rolling period, defaults to today" },
+    dates: { type: "string", description: "Optional date or date range in WIB" },
+  }),
+  fnTool("router_list_providers", "List enabled 9Router provider configurations, not live connection health.", {}),
+  fnTool("router_get_status", "Check local 9Router service health endpoint.", {}),
   fnTool(
     "money_get_options",
     "Read valid Bank, Kategori, and Income source options from Google Sheets Database tab",
@@ -162,9 +171,10 @@ export const tools = [
   ),
   fnTool(
     "save_reminder",
-    "Schedule a persistent reminder in SQLite that notifies the user on Telegram at dueAt",
+    "Create a reminder draft only, never saves until user confirms. Only supply publicMessage if the user requests a channel version; do not copy private details without permission.",
     {
-      message: { type: "string", description: "What to remind the user about" },
+      message: { type: "string", description: "Private reminder text" },
+      publicMessage: { type: "string", description: "Separate public channel text, only when requested; never include private details by default" },
       dueAt: { type: "string", description: "ISO-8601 timestamp with timezone offset (e.g. '2026-11-18T08:00:00+07:00')" },
     },
     ["message", "dueAt"]
@@ -184,7 +194,7 @@ export const tools = [
     "remember",
     "Persist a long-term fact or user preference in SQLite knowledge graph across sessions",
     {
-      entity: { type: "string", description: "Topic or entity (e.g. 'budget', 'mufid')" },
+      entity: { type: "string", description: "Topic or entity (e.g. 'budget', 'preferensi')" },
       attribute: { type: "string", description: "Property name (e.g. 'transport_mingguan')" },
       value: { type: "string", description: "Fact value" },
       category: { type: "string", enum: ["keuangan", "sekolah", "pribadi", "tugas", "umum"] },
@@ -295,17 +305,27 @@ async function handleDeleteNote(args, ctx) {
 }
 
 async function handleSaveReminder(args, ctx) {
-  if (!ctx?.reminderStore) throw new Error("Penyimpanan reminder tidak tersedia.");
-  const created = await ctx.reminderStore.create({ userId: ctx.userId, message: args.message, dueAt: args.dueAt });
-  const localTime = new Date(created.dueAt).toLocaleString("id-ID", { dateStyle: "medium", timeStyle: "short" });
-  return `Reminder tersimpan (#${created.id}) untuk ${localTime}: ${created.message}`;
+  if (!ctx?.pendingStore || !ctx?.reminderStore || !ctx.privateChat) throw new Error("Draft reminder hanya tersedia di chat pribadi.");
+  const message = String(args.message || '').trim();
+  const publicMessage = String(args.publicMessage || '').trim();
+  if (!message || message.length > 1000 || publicMessage.length > 1000) throw new Error('Pesan reminder wajib diisi dan maksimal 1.000 karakter.');
+  if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d{1,3})?)?(?:Z|[+-]\d{2}:\d{2})$/i.test(String(args.dueAt || ''))) throw new Error('Waktu wajib mencantumkan zona waktu, contoh 2099-01-01T10:00:00+07:00.');
+  const dueAt = normalizeDueAt(args.dueAt);
+  if (new Date(dueAt).getTime() <= Date.now()) throw new Error('Waktu reminder harus di masa depan.');
+  const channelId = /^-100\d+$/.test(String(ctx.channelId || '')) ? String(ctx.channelId) : '';
+  const time = new Date(dueAt).toLocaleString('id-ID', { timeZone: 'Asia/Jakarta', dateStyle: 'medium', timeStyle: 'short' });
+  const summaryText = `⏰ Draft reminder\nWaktu: ${time} WIB\n\nPribadi:\n${message}\n\n${publicMessage && channelId ? `Preview channel (publik):\n${publicMessage}` : 'Channel: tidak ada preview publik. Minta versi publik jika ingin diposting.'}\n\nBelum tersimpan. Pilih tombol di bawah.`;
+  const action = await ctx.pendingStore.create({ userId: ctx.userId, kind: 'reminder_create', payload: { message, dueAt, publicMessage, channelId }, summaryText });
+  ctx.pendingAction = action;
+  return summaryText;
 }
 
 async function handleListReminders(ctx) {
+  if (!ctx?.privateChat) throw new Error('Reminder hanya tersedia di chat pribadi.');
   if (!ctx?.reminderStore) throw new Error("Penyimpanan reminder tidak tersedia.");
   const rows = await ctx.reminderStore.listPending(ctx.userId);
   if (!rows.length) return "Tidak ada reminder aktif.";
-  return rows.map((r) => `#${r.id} (${new Date(r.due_at).toLocaleString("id-ID", { dateStyle: "medium", timeStyle: "short" })}): ${r.message}`).join("\n");
+  return rows.map((r) => `#${r.id} (${new Date(r.due_at).toLocaleString("id-ID", { dateStyle: "medium", timeStyle: "short" })}): ${r.message}${formatReminderStatus(r)}`).join("\n");
 }
 
 async function handleDeleteReminder(args, ctx) {
@@ -317,6 +337,13 @@ async function handleDeleteReminder(args, ctx) {
 export async function executeTool(name, args = {}, context = {}) {
   try {
     switch (name) {
+      case "router_get_usage": {
+        const range = args.dates ? parseRouterDateRange(args.dates) : null;
+        if (args.dates && !range) return "Tanggal tidak valid. Gunakan DD-MM-YYYY atau DD-MM-YYYY sampai DD-MM-YYYY.";
+        return routerResult(args.period || "today", range);
+      }
+      case "router_list_providers": return routerResult("providers");
+      case "router_get_status": return await routerStatus();
       case "get_current_time":
         return getCurrentTime(args.format);
       case "calculate":
@@ -407,6 +434,7 @@ export async function executeTool(name, args = {}, context = {}) {
       }
       case "forget":
         await deleteFacts(context.userId, args.entity, args.attribute || null, context.pool);
+        context.forgotFact = true;
         return `Fakta "${args.entity}"${args.attribute ? ` (${args.attribute})` : ""} dihapus.`;
       default: {
         const rewardsResult = await executeRewardsTool(name, args, context);

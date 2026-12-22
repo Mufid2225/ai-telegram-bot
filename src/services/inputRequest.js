@@ -1,4 +1,4 @@
-const VALID_TOOLS = new Set(["weather", "crypto", "stock", "fx", "news", "wb"]);
+const VALID_TOOLS = new Set(["weather", "crypto", "stock", "fx", "news", "wb", "router-date"]);
 
 /**
  * Store state "menunggu input" menu info hybrid: satu baris per user, TTL pendek (default 5 menit).

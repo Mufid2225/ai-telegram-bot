@@ -1,5 +1,7 @@
+import { logFailure } from '../utils/diagnostics.js';
 import dayjs from "dayjs";
 import { truncateCaption, replyText } from "../utils/telegram.js";
+import { formatReminderStatus } from "../services/reminder.js";
 
 export function isImportantMessage(text) {
   return ["tugas", "deadline", "ujian", "jadwal", "kuis", "praktikum", "rapat", "reminder", "dikumpulkan", "presentasi", "pr", "mapel"]
@@ -44,7 +46,7 @@ export function registerTaskHandlers(bot, { pool, reminderStore }) {
         else await ctx.reply(text);
       }
     } catch (error) {
-      console.error(error);
+      logFailure('tasks', error);
       await ctx.reply("Gagal mengambil tugas.");
     }
   });
@@ -61,7 +63,7 @@ export function registerTaskHandlers(bot, { pool, reminderStore }) {
       );
       await replyText(ctx, `Catatan & Tugas Tersimpan:\n\n${lines.join("\n")}`);
     } catch (error) {
-      console.error(error);
+      logFailure('tasks', error);
       await ctx.reply("Gagal mengambil catatan.");
     }
   });
@@ -73,7 +75,7 @@ export function registerTaskHandlers(bot, { pool, reminderStore }) {
       const result = await pool.query("DELETE FROM memories WHERE id = $1 AND user_id = $2", [id, String(ctx.from.id)]);
       await ctx.reply(result.rowCount ? "Catatan/tugas berhasil dihapus." : "Item tidak ditemukan.");
     } catch (error) {
-      console.error(error);
+      logFailure('tasks', error);
       await ctx.reply("Gagal menghapus item.");
     }
   });
@@ -88,12 +90,13 @@ export function registerTaskHandlers(bot, { pool, reminderStore }) {
       const result = await pool.query(`UPDATE memories SET ${field} = $1 WHERE id = $2 AND user_id = $3`, [value, id, String(ctx.from.id)]);
       await ctx.reply(result.rowCount ? "Task berhasil diupdate." : "Task tidak ditemukan.");
     } catch (error) {
-      console.error(error);
+      logFailure('tasks', error);
       await ctx.reply("Gagal update task.");
     }
   });
 
   bot.command("remind", async (ctx) => {
+    if (ctx.chat?.type !== 'private') return ctx.reply('Buka chat pribadi untuk melihat reminder.');
     try {
       const today = dayjs().format("YYYY-MM-DD");
       const tomorrow = dayjs().add(1, "day").format("YYYY-MM-DD");
@@ -112,7 +115,7 @@ export function registerTaskHandlers(bot, { pool, reminderStore }) {
         parts.push(
           "Reminder Terjadwal:\n" +
           scheduled
-            .map((r) => `- #${r.id} (${new Date(r.due_at).toLocaleString("id-ID", { dateStyle: "medium", timeStyle: "short" })}): ${r.message}`)
+            .map((r) => `- #${r.id} (${new Date(r.due_at).toLocaleString("id-ID", { dateStyle: "medium", timeStyle: "short" })}): ${r.message}${formatReminderStatus(r)}`)
             .join("\n")
         );
       }
@@ -124,7 +127,7 @@ export function registerTaskHandlers(bot, { pool, reminderStore }) {
       }
       await replyText(ctx, parts.join("\n\n"));
     } catch (error) {
-      console.error(error);
+      logFailure('tasks', error);
       await ctx.reply("Gagal mengambil reminder.");
     }
   });

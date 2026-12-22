@@ -6,6 +6,9 @@ node_modules/
 .env.*
 !.env.example
 
+# Local channel images (not for publication in Git)
+local-assets/
+
 # Local SQLite data
 memory.db
 data.db*
@@ -28,3 +31,19 @@ temp/
 Thumbs.db
 .vscode/
 .idea/
+
+# Local OCR language cache and private runtime data
+/*.traineddata
+/*.traineddata.gz
+*.sqlite
+*.sqlite3
+*.sqlite-wal
+*.sqlite-shm
+*.db
+*.db-journal
+*.pem
+*.p12
+*.pfx
+*.key
+/gitleaks-report*.json
+/gitleaks-report*.sarif

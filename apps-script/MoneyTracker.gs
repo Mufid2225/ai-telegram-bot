@@ -1163,6 +1163,7 @@ var REWARD_VOUCHER_STATUSES = ["tersedia", "terjual"];
 
 function ensureRewardsSheets(ss) {
   var style = getReferenceHeaderStyle(ss);
+  ensureRewardsAccountsSheet(ss, style);
   var sales = ss.getSheetByName("RewardsSales");
   if (!sales) {
     sales = ss.insertSheet("RewardsSales");
@@ -1215,6 +1216,19 @@ function ensureRewardsSheets(ss) {
   return sales;
 }
 
+function ensureRewardsAccountsSheet(ss, style) {
+  var sheet = ss.getSheetByName("RewardsAccounts");
+  if (!sheet) {
+    sheet = ss.insertSheet("RewardsAccounts");
+    styleTargetHeaderRow(sheet,
+      ["Alias Akun", "Poin Saat Ini", "Target Poin", "Poin per Hari", "Sisa Poin", "Estimasi Target", "Terakhir Diperbarui", "Status", "Catatan"],
+      style, [170, 125, 120, 110, 110, 135, 145, 130, 260]);
+    sheet.getRange("B2:E").setNumberFormat("#,##0");
+    sheet.getRange("F2:G").setNumberFormat("yyyy-mm-dd");
+  }
+  return sheet;
+}
+
 function refreshRewardsSummary(summary, salesSheet) {
   var last = salesSheet.getLastRow();
   var rows = last < 2 ? [] : salesSheet.getRange(2, 1, last - 1, 18).getValues();
@@ -1238,8 +1252,53 @@ function refreshRewardsSummary(summary, salesSheet) {
   if (soldRows.length) summary.getRange(11, 1, soldRows.length, 7).setValues(soldRows);
 }
 
+function parseRewardPoints(value) {
+  if (typeof value === "number") return value;
+  return typeof value === "string" && value.trim() ? Number(value) : NaN;
+}
+
 function handleRewardsAction(ss, action, params) {
   var sheet = ensureRewardsSheets(ss);
+  var accountsSheet = ss.getSheetByName("RewardsAccounts");
+  if (action === "rewards_accounts_list") {
+    var accounts = readRewardsAccounts(accountsSheet);
+    return { accounts: accounts, total: accounts.length, dailyPoints: 120 };
+  }
+  if (action === "rewards_account_create") {
+    var alias = String(params.alias || "").trim();
+    var points = parseRewardPoints(params.currentPoints), target = parseRewardPoints(params.targetPoints);
+    if (!alias || !Number.isInteger(points) || points < 0 || !Number.isInteger(target) || target < 1) throw new Error("Isi alias dan gunakan bilangan bulat untuk poin saat ini (minimal 0) dan target (minimal 1).");
+    if (findRewardsAccount(accountsSheet, alias)) throw new Error("Akun " + alias + " sudah ada. Gunakan ubah akun untuk memperbaruinya.");
+    var remaining = Math.max(target - points, 0);
+    var updatedAt = params.updatedAt ? new Date(params.updatedAt + "T12:00:00") : new Date();
+    var eta = new Date(updatedAt.getTime());
+    eta.setDate(eta.getDate() + Math.ceil(remaining / 120));
+    var accountStatus = points >= target ? "target tercapai" : "mengumpulkan";
+    var row = accountsSheet.getLastRow() + 1;
+    accountsSheet.getRange(row, 1, 1, 9).setValues([[safeRewardText(alias), points, target, 120, remaining, remaining ? eta : "", updatedAt, accountStatus, safeRewardText(params.note || "")]]);
+    styleDataRow(accountsSheet, row, 9);
+    SpreadsheetApp.flush();
+    return findRewardsAccount(accountsSheet, alias);
+  }
+  if (action === "rewards_account_update") {
+    var aliasWanted = String(params.alias || "").trim();
+    var foundAccount = findRewardsAccount(accountsSheet, aliasWanted);
+    if (!foundAccount) throw new Error("Akun Rewards \"" + aliasWanted + "\" tidak ditemukan.");
+    var accountRow = foundAccount.rowNumber;
+    if (params.currentPoints !== undefined || params.targetPoints !== undefined) {
+      var newPoints = params.currentPoints === undefined ? Math.floor(foundAccount.currentPoints) : parseRewardPoints(params.currentPoints);
+      var newTarget = params.targetPoints === undefined ? Math.floor(foundAccount.targetPoints) : parseRewardPoints(params.targetPoints);
+      if (!Number.isInteger(newPoints) || newPoints < 0 || !Number.isInteger(newTarget) || newTarget < 1) throw new Error("Gunakan bilangan bulat untuk poin saat ini (minimal 0) dan target (minimal 1).");
+      var newRemaining = Math.max(newTarget - newPoints, 0);
+      var updateDate = params.updatedAt ? new Date(params.updatedAt + "T12:00:00") : new Date();
+      var newEta = new Date(updateDate.getTime());
+      newEta.setDate(newEta.getDate() + Math.ceil(newRemaining / 120));
+      accountsSheet.getRange(accountRow, 2, 1, 7).setValues([[newPoints, newTarget, 120, newRemaining, newRemaining ? newEta : "", updateDate, newRemaining ? "mengumpulkan" : "target tercapai"]]);
+    }
+    if (params.note !== undefined) accountsSheet.getRange(accountRow, 9).setValue(safeRewardText(params.note));
+    SpreadsheetApp.flush();
+    return findRewardsAccount(accountsSheet, aliasWanted);
+  }
   if (action === "rewards_list" || action === "rewards_summary") {
     refreshRewardsSummary(ss.getSheetByName("RewardsSummary"), sheet);
     var last = sheet.getLastRow();
@@ -1311,6 +1370,29 @@ function handleRewardsAction(ss, action, params) {
     return findRewardById(sheet, idWanted);
   }
   throw new Error("Aksi Rewards tidak dikenal: " + action);
+}
+
+function readRewardsAccounts(sheet) {
+  var last = sheet.getLastRow();
+  if (last < 2) return [];
+  return sheet.getRange(2, 1, last - 1, 9).getValues().map(function(r, i) {
+    var points = Number(r[1]) || 0, target = Number(r[2]) || 0;
+    var remaining = Math.max(target - points, 0);
+    var updatedAt = r[6] || "";
+    var eta = "";
+    if (remaining) {
+      eta = new Date(updatedAt instanceof Date ? updatedAt.getTime() : Date.parse(updatedAt) || Date.now());
+      eta.setDate(eta.getDate() + Math.ceil(remaining / 120));
+    }
+    return { rowNumber: i + 2, alias: String(r[0] || ""), currentPoints: points, targetPoints: target,
+      dailyPoints: 120, remainingPoints: remaining, estimatedTargetAt: eta ? formatDateCell(eta) : "",
+      updatedAt: formatDateCell(updatedAt), status: remaining ? "mengumpulkan" : "target tercapai", note: String(r[8] || "") };
+  }).filter(function(account) { return account.alias; });
+}
+
+function findRewardsAccount(sheet, alias) {
+  var key = String(alias || "").trim().toLowerCase();
+  return readRewardsAccounts(sheet).find(function(account) { return account.alias.toLowerCase() === key; }) || null;
 }
 
 function findRewardById(sheet, id) {

@@ -10,7 +10,7 @@
 
 ## Global Constraints
 
-- Public repo (`Mufid2225/ai-telegram-bot`): NEVER hardcode tokens, secrets, personal emails, personal local filesystem paths, or personal IDs in source, tests, `.env.example`, or docs.
+- Public repo: NEVER hardcode tokens, secrets, personal emails, personal local filesystem paths, or personal IDs in source, tests, `.env.example`, or docs.
 - Never delete permanently in Trello (`closed: true` archive only) or Notion (`archived: true` only).
 - Knowledge Base service is strictly **read-only** with path-traversal and symlink escape rejection.
 - All Telegram replies and menu views follow `SOUL.md` plain-text formatting (no `**`, `*`, `#`, or backtick markdown).

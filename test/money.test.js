@@ -69,6 +69,7 @@ test("pendingActionsStore persists in SQLite, supersedes old drafts, and prevent
       summaryText: "Kopi Rp 15.000",
     });
     const second = await store.create({
+      replacesId: first.id,
       userId: "u1",
       kind: "add_expenses",
       payload: { items: [{ uraian: "Kopi", nilai: 18000 }] },

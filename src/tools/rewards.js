@@ -1,5 +1,6 @@
 import { getRates } from "../services/fx.js";
 import { formatDraftPreview } from "../services/money.js";
+import { voucherCaption, voucherImage, generateVoucherLine } from "../services/voucher-channel.js";
 
 function fnTool(name, description, properties, required = []) {
   const parameters = { type: "object", properties };
@@ -8,7 +9,14 @@ function fnTool(name, description, properties, required = []) {
 }
 
 export const rewardsTools = [
-  fnTool("rewards_help", "Explain the columns in RewardsSales and what the user can enter.", {}),
+  fnTool("rewards_help", "Explain the Microsoft RewardsAccounts and RewardsSales columns and how to use them.", {}),
+  fnTool("rewards_accounts_list", "Read all Microsoft Rewards accounts, current points, individual targets, remaining points, and estimated target dates.", {}),
+  fnTool("rewards_propose_add_account", "Create confirmation draft for a Microsoft Rewards account with initial points and its target.", {
+    alias: { type: "string" }, currentPoints: { type: "integer" }, targetPoints: { type: "integer" }, note: { type: "string" },
+  }, ["alias", "currentPoints", "targetPoints"]),
+  fnTool("rewards_propose_update_account", "Create confirmation draft to update an account's points, its target, or optional note. Daily earning is fixed at 120 points.", {
+    alias: { type: "string" }, currentPoints: { type: "integer" }, targetPoints: { type: "integer" }, note: { type: "string" },
+  }, ["alias"]),
   fnTool("rewards_list", "List voucher Microsoft Rewards. Kode wajib disamarkan.", {
     status: { type: "string", enum: ["tersedia", "terjual"] },
     paymentStatus: { type: "string", enum: ["pending", "paid", "canceled"] },
@@ -43,21 +51,78 @@ function formatItem(item) {
     (item.voucherStatus === "terjual" ? ` | buyer ${item.buyer || "-"} | jual ${item.soldAt || "-"} ${moneyUsd(item.priceUsd)} (Rp ${Math.round(item.amountIdr).toLocaleString("id-ID")}, kurs ${Number(item.fxRate).toLocaleString("id-ID")}) | ${item.paymentStatus}` : "");
 }
 
-async function propose(context, kind, payload) {
+export async function propose(context, kind, payload) {
   if (!context?.pendingStore) throw new Error("Penyimpanan draft konfirmasi tidak tersedia.");
+  let previewWarning;
+  if (["rewards_create", "rewards_sell"].includes(kind) && context.privateChat && /^-100\d+$/.test(String(context.channelId || ""))) {
+    try {
+      let product = payload.product;
+      let denomination = payload.denomination;
+      if (kind === "rewards_sell") {
+        const list = await context.sheetsService.listRewards({ status: "tersedia", limit: 50 });
+        const item = (list?.items || []).find((entry) => String(entry.id).toLowerCase() === payload.id.toLowerCase());
+        product = item?.product;
+        denomination = item?.denomination;
+      }
+      const line = await generateVoucherLine(context.callAI, kind);
+      const caption = voucherCaption(kind, product, payload.amountIdr, line, denomination);
+      if (caption) {
+        const image = await voucherImage();
+        payload.channelPreview = { caption, hash: image.hash, channelId: String(context.channelId) };
+      } else previewWarning = "Jenis voucher belum dapat dipastikan untuk preview channel. Simpan biasa tetap tersedia.";
+    } catch { previewWarning = "Preview channel belum siap: AI, data voucher, atau foto tidak tersedia. Buat draft baru untuk mencobanya lagi."; }
+  }
   const summaryText = formatDraftPreview(kind, payload);
   const action = await context.pendingStore.create({ userId: context.userId, kind, payload, summaryText });
+  action.pendingStore = context.pendingStore;
+  action.previewWarning = previewWarning;
   context.pendingAction = action;
   return `Draft berhasil dibuat. Belum tersimpan; konfirmasi lewat tombol Simpan atau Batal.\n\n${summaryText}`;
 }
 
+function parseRewardPoints(value) {
+  if (typeof value === "number") return value;
+  return typeof value === "string" && value.trim() ? Number(value) : NaN;
+}
+
 export async function executeRewardsTool(name, args = {}, context = {}) {
   if (name === "rewards_help") {
-    return "Tab RewardsSales (satu baris per voucher): ID otomatis; Produk dan Nominal Voucher; Kode Voucher; Akun Microsoft (alias); Tanggal Redeem; Status Voucher (tersedia/terjual); Tanggal Jual; Harga USD; Buyer (nama/alias pembeli); Kurs USD-IDR otomatis saat dijual; Nilai IDR otomatis; Status Pembayaran (pending/paid/canceled); Tanggal Dibayar otomatis saat ditandai paid; Platform (mis. Binance); Catatan (opsional untuk referensi/transaksi); Sumber Kurs dan Tanggal Kurs otomatis. Saat dicatat awal, isi produk, kode, alias akun, tanggal redeem; nominal dan catatan opsional. Saat dijual, isi ID voucher, harga USD, dan Buyer; tanggal jual, platform, dan catatan juga bisa disertakan.";
+    return "Tab RewardsAccounts menyimpan alias akun, poin saat ini, target poin per akun, sisa poin, estimasi target, tanggal update, status, dan catatan opsional. Semua akun memakai laju 120 poin/hari; targetnya bisa berbeda. Tambah atau update akun lewat perintah dan konfirmasi. Tab RewardsSales mencatat voucher, akun penukar, tanggal redeem, status tersedia/terjual, buyer, tanggal/harga jual, kurs, status pembayaran, platform, dan catatan opsional.";
   }
-  if (!["rewards_list", "rewards_summary", "rewards_propose_create", "rewards_propose_sell", "rewards_propose_payment"].includes(name)) return null;
+  if (!["rewards_accounts_list", "rewards_propose_add_account", "rewards_propose_update_account", "rewards_list", "rewards_summary", "rewards_propose_create", "rewards_propose_sell", "rewards_propose_payment"].includes(name)) return null;
   const sheets = context?.sheetsService;
   if (!sheets) throw new Error("Layanan Google Sheets tidak tersedia.");
+  if (name === "rewards_accounts_list") {
+    const result = await sheets.listRewardsAccounts();
+    const accounts = result?.accounts || [];
+    if (!accounts.length) return "Belum ada akun Rewards. Tambahkan dengan rewards_propose_add_account.";
+    return `Akun Microsoft Rewards (${accounts.length}) — semua bertambah 120 poin/hari:\n${accounts.map((a) => {
+      const percent = a.targetPoints > 0 ? Math.min(100, Math.round((a.currentPoints / a.targetPoints) * 100)) : 0;
+      return `- ${a.alias}: ${Number(a.currentPoints).toLocaleString("id-ID")}/${Number(a.targetPoints).toLocaleString("id-ID")} (${percent}%) | sisa ${Number(a.remainingPoints).toLocaleString("id-ID")} | estimasi ${a.estimatedTargetAt || "target tercapai"} | update ${a.updatedAt || "-"}${a.note ? ` | catatan: ${a.note}` : ""}`;
+    }).join("\n")}`;
+  }
+  if (name === "rewards_propose_add_account") {
+    const payload = { alias: String(args.alias || "").trim(), currentPoints: parseRewardPoints(args.currentPoints), targetPoints: parseRewardPoints(args.targetPoints), note: String(args.note || "").trim() };
+    if (!payload.alias || !Number.isInteger(payload.currentPoints) || payload.currentPoints < 0 || !Number.isInteger(payload.targetPoints) || payload.targetPoints < 1) return "Isi alias dan gunakan bilangan bulat untuk poin saat ini (minimal 0) dan target (minimal 1).";
+    const existing = await sheets.listRewardsAccounts();
+    if ((existing?.accounts || []).some((a) => a.alias.toLowerCase() === payload.alias.toLowerCase())) return `Akun ${payload.alias} sudah tercatat. Gunakan rewards_propose_update_account untuk mengubah progres atau target.`;
+    return propose(context, "rewards_account_create", payload);
+  }
+  if (name === "rewards_propose_update_account") {
+    const alias = String(args.alias || "").trim();
+    if (!alias) return "Alias akun wajib disebutkan.";
+    const result = await sheets.listRewardsAccounts();
+    const account = (result?.accounts || []).find((a) => a.alias.toLowerCase() === alias.toLowerCase());
+    if (!account) return `Akun ${alias} tidak ditemukan. Tambahkan dulu dengan rewards_propose_add_account.`;
+    const payload = { alias: account.alias };
+    if (args.currentPoints !== undefined) payload.currentPoints = parseRewardPoints(args.currentPoints);
+    if (args.targetPoints !== undefined) payload.targetPoints = parseRewardPoints(args.targetPoints);
+    if (args.note !== undefined) payload.note = String(args.note);
+    if (payload.currentPoints === undefined && payload.targetPoints === undefined && payload.note === undefined) return "Sebutkan poin baru, target baru, atau catatan yang ingin diubah.";
+    if (payload.currentPoints !== undefined && (!Number.isInteger(payload.currentPoints) || payload.currentPoints < 0)) return "Poin saat ini harus berupa bilangan bulat 0 atau lebih.";
+    if (payload.targetPoints !== undefined && (!Number.isInteger(payload.targetPoints) || payload.targetPoints < 1)) return "Target harus berupa bilangan bulat minimal 1.";
+    return propose(context, "rewards_account_update", payload);
+  }
   if (name === "rewards_list") {
     const result = await sheets.listRewards({ status: args.status, paymentStatus: args.paymentStatus, limit: args.limit || 20 });
     const items = result?.items || [];

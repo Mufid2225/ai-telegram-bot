@@ -55,5 +55,8 @@ export function createSheetsService(config, fetchImpl = fetch) {
     createReward: (payload) => request("rewards_create", payload),
     sellReward: (payload) => request("rewards_sell", payload),
     updateReward: (payload) => request("rewards_update", payload),
+    listRewardsAccounts: () => request("rewards_accounts_list"),
+    createRewardsAccount: (payload) => request("rewards_account_create", payload),
+    updateRewardsAccount: (payload) => request("rewards_account_update", payload),
   };
 }

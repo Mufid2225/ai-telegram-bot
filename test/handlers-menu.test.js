@@ -27,6 +27,12 @@ test("BOT_COMMANDS contains clean Nerissa commands without legacy commands", () 
   assert.ok(names.includes("keuangan"));
   assert.ok(names.includes("catat"));
   assert.ok(names.includes("target"));
+  assert.ok(names.includes("routine"));
+  assert.ok(names.includes("routinestatus"));
+  assert.ok(names.includes("voucherstatus"));
+  assert.ok(names.includes("voucher"));
+  assert.ok(names.includes("9router"));
+  assert.ok(names.includes("9routerstatus"));
   for (const legacy of ["whoami", "phone", "pair", "weather", "tools", "skill"]) {
     assert.equal(names.includes(legacy), false, `unexpected legacy command ${legacy}`);
   }
@@ -236,15 +242,35 @@ test("handleMenuCallback opens MoneyTracker hub and switches across income, targ
       truncatedRows: false,
       truncatedCols: false,
     }),
+    listRewardsAccounts: async () => ({ accounts: [{ alias: "Hexa", currentPoints: 9400, targetPoints: 13000, remainingPoints: 3600, estimatedTargetAt: "2026-12-31", updatedAt: "2026-12-01", note: "utama" }] }),
+    listRewards: async ({ status }) => ({ total: 1, items: [{ id: "RWD-001", product: "Roblox", denomination: 840, code: "ABCD1234WXYZ", accountAlias: "Hexa", redeemedAt: "2026-11-05", voucherStatus: status, soldAt: "2026-11-20", priceUsd: 5, amountIdr: 80000, paymentStatus: "pending", buyer: "Buyer A" }] }),
+    getRewardsSummary: async () => ({ summary: { availableCount: 1, soldCount: 1, pendingCount: 1, paidCount: 0, canceledCount: 0, paidUsd: 0, paidIdr: 0 }, sales: [] }),
   };
 
   const hubCtx = makeCtx("123456789");
   await handleMenuCallback({ ctx: hubCtx, action: "money", allowedUserId: "123456789", pool: {}, sheetsService: fakeSheets, reminderStore: {} });
   assert.match(hubCtx._edits[0].txt, /MoneyTracker Hub/);
   const hubCbs = hubCtx._edits[0].extra.reply_markup.inline_keyboard.flat().map((b) => b.callback_data);
-  for (const cb of ["menu:summary", "menu:expenses:0", "menu:income", "menu:targets", "menu:targetlogs", "menu:usage", "menu:surplus", "menu:home"]) {
+  for (const cb of ["menu:summary", "menu:expenses:0", "menu:income", "menu:targets", "menu:targetlogs", "menu:usage", "menu:surplus", "menu:rewards", "menu:home"]) {
     assert.ok(hubCbs.includes(cb), `missing ${cb}`);
   }
+
+  const rewardsCtx = makeCtx("123456789");
+  await handleMenuCallback({ ctx: rewardsCtx, action: "rewards", allowedUserId: "123456789", pool: {}, sheetsService: fakeSheets, reminderStore: {} });
+  assert.match(rewardsCtx._edits.at(-1).txt, /Microsoft Rewards/);
+  const rewardsCbs = rewardsCtx._edits.at(-1).extra.reply_markup.inline_keyboard.flat().map((b) => b.callback_data);
+  for (const cb of ["menu:rewards:accounts", "menu:rewards:available", "menu:rewards:sales", "menu:rewards:summary"]) assert.ok(rewardsCbs.includes(cb));
+
+  const accountsCtx = makeCtx("123456789");
+  await handleMenuCallback({ ctx: accountsCtx, action: "rewards:accounts", allowedUserId: "123456789", pool: {}, sheetsService: fakeSheets, reminderStore: {}, stepMs: 0, finishDelayMs: 0 });
+  assert.match(accountsCtx._edits.at(-1).txt, /Hexa: 9[.,]400 \/ 13[.,]000 poin/);
+  assert.match(accountsCtx._edits.at(-1).txt, /120 poin\/hari/);
+
+  const codesCtx = makeCtx("123456789");
+  await handleMenuCallback({ ctx: codesCtx, action: "rewards:available", allowedUserId: "123456789", pool: {}, sheetsService: fakeSheets, reminderStore: {}, stepMs: 0, finishDelayMs: 0 });
+  assert.match(codesCtx._edits.at(-1).txt, /Voucher Tersedia/);
+  assert.doesNotMatch(codesCtx._edits.at(-1).txt, /ABCD1234WXYZ/);
+  assert.match(codesCtx._edits.at(-1).txt, /ABC••••XYZ/);
 
   for (const [action, pattern] of [
     ["income", /Overview Tab Income/],

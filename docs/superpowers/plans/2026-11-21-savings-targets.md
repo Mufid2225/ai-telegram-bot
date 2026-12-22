@@ -10,7 +10,7 @@
 
 ## Global Constraints
 
-- Public repo (`Mufid2225/ai-telegram-bot`): NEVER put real spreadsheet URLs, secrets, personal target names, or personal account data into code, tests, or docs.
+- Public repo: NEVER put real spreadsheet URLs, secrets, personal target names, or personal account data into code, tests, or docs.
 - Single Source of Truth: `MoneyTracker` Google Sheets owns all `Targets` and `TargetLogs` data; NO local SQLite mirror tables.
 - Strict Mutation Gate: ALL writes (`create_target`, `add_target_deposit`, `update_target`, `delete_target_log`) MUST go through `pendingStore.create` (`money:(confirm|cancel):<id>`) and `ALLOWED_USER_ID` check.
 - Plain-Text Telegram Copy: Follow `SOUL.md` formatting (no `**`, `*`, `#`, or backticks in user-facing Telegram messages).

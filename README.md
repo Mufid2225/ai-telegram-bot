@@ -1,13 +1,12 @@
-# Nerrisa Bot — Telegram AI Assistant
+![About Nerissa](docs/assets/style3-about-nerissa.png)
+
+# Nerissa Bot — Telegram AI Assistant
 
 Telegram bot asisten pribadi berbasis **Node.js 22+ (ESM)** & **Telegraf** dengan persona [SOUL.md](SOUL.md), menu inline interaktif dua halaman (`/menu`), **riset informasi on-demand lewat AI tool calling** (berita, saham, crypto, kurs, cuaca, gempa, hari libur, data Bank Dunia, baca artikel penuh), integrasi **MoneyTracker (Google Sheets)**, **Google Calendar**, **Trello**, **Notion**, **Superhuman Docs**, **Knowledge Base lokal (read-only)**, catatan & reminder persisten, serta pemrosesan file (OCR/PDF/DOCX). Ditenagai endpoint **OpenAI-compatible** yang dikonfigurasi lewat `ROUTER_BASE_URL` / `ROUTER_MODEL`.
 
 ## Akses
 
-- Bot Telegram: [@nerrisa_Bot](https://t.me/nerrisa_Bot)
-- Source code: [github.com/Mufid2225/ai-telegram-bot](https://github.com/Mufid2225/ai-telegram-bot)
-
-Bot bersifat privat. Link bot dapat dibuka oleh siapa saja, tetapi hanya Telegram user ID yang dikonfigurasi melalui `ALLOWED_USER_ID` yang dapat menggunakan perintah dan mengirim permintaan.
+Gunakan chat pribadi dengan bot yang kamu buat sendiri. Hanya pemilik dengan ID Telegram yang sesuai dengan `ALLOWED_USER_ID` yang dapat menggunakan bot.
 
 ## Bot Bisa Ngapain Aja?
 
@@ -37,8 +36,33 @@ Single source of truth di Google Sheets via Apps Script Web App:
 - `/target` atau chat natural — target tabungan (`Targets` & `TargetLogs` dengan formula `SUMIF` dan tampilan serasi) + cek & alokasi sisa uang bulan kemarin dengan konfirmasi tombol
 - Konsultasi budget & simulasi mingguan tanpa mencatat transaksi palsu
 
+#### Microsoft Rewards
+Google Sheets adalah sumber data utama Microsoft Rewards. `RewardsAccounts` menyimpan progres dan target poin per akun, `RewardsSales` mencatat voucher, penjualan, dan pembayaran, dan `RewardsSummary` merangkum penjualan (total terkumpul hanya dari pembayaran `paid`).
+
+Buka menu Microsoft Rewards untuk melihat data atau gunakan `/rewards` untuk mengelolanya. Bot membuat draft untuk perubahan data akun, voucher, penjualan, dan pembayaran, lalu menyimpannya hanya setelah tombol **Simpan** ditekan. Mengubah atau mengosongkan catatan saja tidak mengubah tanggal pembaruan progres atau estimasi target.
+
+Gunakan `/voucher` untuk daftar pribadi voucher tersedia dan terjual dengan kode tersamar. Tombol **Preview untuk Channel** atau `/voucher bagikan` menyiapkan foto Voucher Update dan daftar jenis serta jumlah yang tersedia; publikasi hanya dilakukan setelah tombol **Kirim ke Channel**. Stok dan gambar diperiksa ulang sebelum kirim. Bila hasil pengiriman tidak pasti, periksa channel dan `/voucher status` sebelum mengirim lagi. Sumber saat ini membatasi hasil menjadi 50 voucher per status; jika stok tersedia melebihi batas, bot tidak membuat preview publik yang tidak lengkap.
+
+Saat bot membaca data Rewards, Apps Script tetap dapat menyiapkan tab yang belum ada dan memperbarui `RewardsSummary` secara otomatis. Jangan simpan data manual di area yang diisi otomatis.
+
 ### 6. Catatan, Tugas & Reminder Persisten
-`/catatan`, `/tugas`, `/hapus`, `/update`, `/remind` — tersimpan di SQLite lokal (`data.db`), tahan restart. Reminder terjadwal dikirim otomatis oleh poller.
+`/catatan`, `/tugas`, `/hapus`, `/update`, `/remind` — tersimpan di SQLite lokal (`data.db`), tahan restart. Reminder baru dibuat sebagai draft di chat pribadi. Pilih **Simpan** untuk chat pribadi atau, jika preview publik tersedia dan channel sudah dikonfigurasi, **Simpan & Channel** untuk keduanya. Baca preview sebelum menyetujui; hanya teks publik tersebut yang dikirim ke channel.
+
+Pengiriman masing-masing tujuan dicatat terpisah. Jika pengiriman tidak pasti atau bot terhenti saat mengirim, bot tidak mengulang otomatis; periksa `/remind` dan tujuan terkait. Reminder lama tetap memakai perilaku pengiriman sebelumnya. Bot yang offline pada waktu pengingat akan memproses reminder tertunda saat kembali berjalan.
+
+### Routine channel (`/routine`)
+
+Contoh: `/routine besok 07.00 pagi sampai 20.00 malam, maksimal 2 pesan puitis`. Periksa tanggal, waktu WIB, jumlah dan waktu puisi dalam draft, lalu pilih Simpan atau Batal. Puisi tidak dijadwalkan jika tidak diminta. Open dan Close memakai sticker; teks puitis dibuat saat waktu kirim. Gunakan `/routine` untuk melihat status atau membatalkan jadwal yang masih aktif. Gunakan `/routinestatus besok` atau `/routine status 19-12-2026` untuk mencari jadwal berdasarkan hari WIB; hanya jadwal yang sudah disimpan ditampilkan.
+
+Routine mendukung hingga tiga pesan puitis. Permintaan `3 pesan puitis` menjadwalkan tepat tiga; `maksimal 3 pesan puitis` memilih satu sampai tiga. Jarak minimal 60 menit berlaku dari Open, sebelum Close, dan antarpesan; jika rentang terlalu pendek, ubah jam atau jumlah pesan.
+
+Aset `open_sticker.png` dan `close_sticker.png` harus tersedia di `local-assets/`, dan bot harus memiliki izin posting di channel yang dikonfigurasi. Jika bot menyala setelah Open tetapi sebelum Close, Open dikirim saat itu; Close dan puisi yang terlewat dilewati. Hasil kirim yang tidak pasti tidak diulang otomatis: periksa channel dan status `/routine`.
+
+### Laporan 9Router ke channel (`/9router`)
+
+Contoh: `/9router publikasikan ringkasan hari ini pukul 13.00 WIB`. Pilih data yang ingin ditampilkan di permintaan atau gunakan ringkasan lengkap. Draft menunjukkan caption dengan placeholder, waktu, dan aturan fallback; jadwal baru aktif setelah Simpan. `/9router` tanpa argumen menampilkan status dan pilihan untuk membatalkan jadwal yang menunggu. `/9routerstatus besok` atau `/9router status 19-12-2026` mencari jadwal laporan pada tanggal WIB yang diminta.
+
+Saat jadwal tiba bot membaca sumber 9Router secara read-only dan mengisi placeholder pada caption yang disetujui. Periode adalah hari kalender WIB dari 00.00 sampai waktu pembacaan, mencakup request yang tercatat termasuk error; input mengikuti `promptTokens`, cache tidak dirinci, dan biaya adalah estimasi USD. Jika data utama yang dipilih tidak lengkap, laporan dibatalkan. Baris model teratas dilewati bila datanya tidak dapat dipastikan, sesuai fallback pada draft. Jadwal yang terlewat tidak dikirim kembali dan hasil pengiriman yang tidak pasti tidak diulang otomatis.
 
 ### 7. Google Calendar, Workspace & Knowledge Base (`/menu` + chat natural)
 - **Google Calendar** — via jembatan Apps Script (tanpa OAuth terpisah): agenda, sub-kalender, deteksi bentrok, tambah/geser/hapus dengan konfirmasi tombol
@@ -82,12 +106,15 @@ Chain provider: **Tavily** (primer) → **NewsAPI** → **SerpAPI** → fallback
    │              jina, bmkg, holidays, coingecko, fx (ExchangeRate→Frankfurter),
    │              weather (Open-Meteo), worldbank (Data360)
    │              sheets, calendar, trello, notion, superhuman, kb
+   │              chat-context (riwayat), chat-jobs (antrean),
    │              pending (konfirmasi atomik), reminder (poller),
    │              workspace (active_context+callback_refs), inputRequest (state input)
    └─ utils/      cache TTL, telegram (chunking/progress), errors (redaksi secret),
                   http (timeout), soul (loader SOUL.md), infoInput (parser deterministik)
  SQLite (data.db): memories, conversations, knowledge, reminders,
-                   pending_actions, active_context, callback_refs, input_requests
+                   pending_actions, active_context, callback_refs, input_requests,
+                   chat_summary, chat_jobs, routines, router_publications,
+                   activity_history, notifications
 ```
 
 Prinsip: **tidak ada mirror data eksternal di SQLite** (Sheets/Calendar/Trello/Notion/Superhuman tetap single source of truth); SQLite hanya untuk data lokal & state UI. Semua fetch provider memakai timeout + cache TTL; kegagalan provider tidak di-cache agar bisa retry.
@@ -123,13 +150,17 @@ Cache TTL (melindungi kuota): quote 60s • berita/search 10m • sentimen/tekni
 
 ## Database (SQLite)
 
-- `memories` — catatan & tugas; `conversations` — riwayat chat (10 terakhir jadi konteks, retensi `CONVERSATION_RETENTION_DAYS` default 90 hari)
+- `memories` — catatan & tugas; `conversations` — riwayat chat (maksimal 16 pesan terbaru, retensi `CONVERSATION_RETENTION_DAYS` default 90 hari)
 - `knowledge` — knowledge graph entity→attribute→value
 - `reminders` — pengingat terjadwal persisten
-- `pending_actions` — draft konfirmasi tombol (TTL 24 jam, klaim atomik, draft lama superseded)
+- `pending_actions` — draft konfirmasi tombol (TTL 24 jam, klaim atomik, revisi hanya menggantikan draft yang dituju)
 - `active_context` — sumber workspace terakhir per user
 - `callback_refs` — ref pendek 8 karakter agar `callback_data` ≤ 64 byte
 - `input_requests` — state "menunggu input" menu info (TTL 5 menit, satu per user, klaim atomik)
+- `chat_summary`, `context_versions`, `context_exclusions` — ringkasan dan pengecualian riwayat dari konteks AI
+- `draft_messages` — hubungan pesan Telegram dengan draft untuk Reply
+- `chat_jobs`, `job_panel_updates` — status subtugas dan antrean pembaruan panel
+- `routines`, `routine_events`, `router_publications`, `activity_history`, `notifications` — jadwal, riwayat, dan notifikasi
 
 ## Perintah (Commands)
 
@@ -140,26 +171,44 @@ Cache TTL (melindungi kuota): quote 60s • berita/search 10m • sentimen/tekni
 | `/keuangan` | `/keuangan november` | Ringkasan Dashboard + grafik PNG |
 | `/pengeluaran` | `/pengeluaran november` | Daftar transaksi + nomor baris |
 | `/target` | `/target beli ssd 1.5jt` | Progres target tabungan, nabung & alokasi sisa bulan lalu |
+| `/rewards` | `/rewards catat akun AkunA 0 target 1200` | Ringkasan penjualan, progres akun, dan draft perubahan Rewards |
 | `/saham` | `/saham BBCA` | Analisis saham + chart PNG |
 | `/ekonomi` | `/ekonomi` | Ringkasan makro global |
 | `/cari` | `/cari IPO terbaru 2026` | Web search + rangkuman AI |
 | `/catatan` `/tugas` `/hapus` `/update` `/remind` | `/update 3 deadline 2026-05-15` | Kelola catatan/tugas/reminder |
+| `/voucher` / `/voucherstatus` | `/voucher` | Cek stok, preview channel, atau periksa status publikasi |
+| `/routine` / `/routinestatus` | `/routinestatus besok` | Jadwal stiker dan puisi |
+| `/9router` / `/9routerstatus` | `/9routerstatus besok` | Jadwal laporan penggunaan |
+| `/summarystatus` | `/summarystatus` | Ringkasan jadwal hari ini, 7 atau 30 hari |
+| `/riwayat` | `/riwayat` | Riwayat aktivitas dan status terakhir |
+| `/notifikasi` | `/notifikasi` | Periksa notifikasi kegagalan |
+| `/channel` | `/channel` | Periksa koneksi channel |
 | `/test` | `/test` | Tes koneksi AI router |
 
 Chat natural tanpa command: saham/ekonomi/IPO auto-detect; "cuaca Malang besok", "gempa terbaru", "1 USD berapa IDR", "harga BTC rupiah", "PDB Indonesia 2023", "besok libur gak"; MoneyTracker & Calendar & Workspace lewat kalimat biasa; foto struk/PDF/DOCX auto-proses.
 
 ## Cara Kerja AI
 
-Endpoint OpenAI-compatible (`ROUTER_BASE_URL`, model `ROUTER_MODEL`) dengan **multi-step tool calling** (maks 8 langkah per pesan), retry/backoff untuk 429/503, dan fallback parse SSE. Respon diatur persona [SOUL.md](SOUL.md) (dibaca runtime), teks polos (`stripMarkdown`), Bahasa Indonesia informal. Indikator typing native untuk chat; progress bar `0% → 100%` untuk interaksi menu & konfirmasi. Output tool di-cap 4.000 karakter; konten web diberi label data-bukan-instruksi.
+Endpoint OpenAI-compatible (`ROUTER_BASE_URL`, model `ROUTER_MODEL`) dengan **multi-step tool calling** (maks 8 langkah per pesan), retry/backoff untuk 429/503, dan fallback parse SSE. Respon diatur persona [SOUL.md](SOUL.md) (dibaca runtime), teks polos (`stripMarkdown`), Bahasa Indonesia informal. Indikator typing native untuk chat; progress bar `0% → 100%` untuk interaksi menu & konfirmasi. Setiap hasil tool yang diteruskan ke model dibatasi sekitar 1.800 token.
+
+### Revisi dan tugas campuran
+
+1. Kirim `/9router publikasikan laporan besok jam 13.00`.
+2. Balas draft dengan `ganti jadi jam 3 sore`, lalu `request sama cost aja`.
+3. Periksa preview terbaru sebelum memilih **Simpan**. Jika ada beberapa draft aktif, gunakan **Reply** pada pesan yang tepat. Draft yang sudah dikonfirmasi perlu dikelola lewat menu status masing-masing.
+
+Untuk mencoba panel tugas, kirim “Cek saldo, lihat agenda besok, dan buat reminder bayar internet besok jam 15.00”. Buka **Detail** untuk hasil lengkap atau **Ulangi yang gagal** untuk bagian yang belum berhasil. Perintah yang saling bergantung tetap diproses bersama.
+
+Baca [panduan konteks dan pemulihan](docs/konteks-dan-tugas.md) untuk batas pemrosesan, privasi, dan cara menguji perubahan.
 
 ## Keamanan & Privasi
 
 - **Single-user gate**: semua update dari user selain `ALLOWED_USER_ID` ditolak sebelum handler.
-- **Konfirmasi wajib** untuk semua tulis/edit/arsip eksternal (Sheets, Calendar, Trello, Notion, Superhuman) lewat `pending_actions` + tombol inline; hanya pemilik yang bisa konfirmasi.
+- **Konfirmasi wajib** untuk perubahan data pengguna di layanan eksternal (Sheets, Calendar, Trello, Notion, Superhuman) lewat `pending_actions` + tombol inline; hanya pemilik yang bisa konfirmasi. Penyiapan tab dan pembaruan otomatis ringkasan Rewards tidak memerlukan konfirmasi.
 - **Non-destruktif**: Trello/Notion diarsipkan (`closed`/`archived`), tidak pernah DELETE permanen; KB selalu read-only dengan validasi realpath.
 - **Redaksi secret** otomatis pada error (`Bearer`, query `key/token/api_key/apikey`, path key ExchangeRate `/v6/…`, token bot/Notion/Trello, URL Apps Script).
-- **Tanpa mirror** data eksternal di SQLite; secret hanya di env (`.env.local` di-gitignore), tidak pernah di source/test/docs.
-- Test 100% offline dengan data dummy; repo public sehingga tidak ada ID personal/path lokal/kredensial di kode.
+- SQLite menyimpan riwayat, draft, hasil tugas dan data operasional lokal. Lindungi file database beserta cadangannya. Data yang relevan dapat diteruskan ke penyedia AI, termasuk teks dokumen dan OCR.
+- Jangan mengirim kredensial ke bot. Filter otomatis tidak menjamin semua informasi sensitif terdeteksi. Gunakan data sintetis dalam tes dan dokumentasi.
 
 ## Setup
 
@@ -168,8 +217,11 @@ Endpoint OpenAI-compatible (`ROUTER_BASE_URL`, model `ROUTER_MODEL`) dengan **mu
 - API key endpoint OpenAI-compatible (`ROUTER_API_KEY`) + model pilihan
 
 ### Instalasi
+
+Tentukan variabel shell `REPO_URL` dengan URL clone tanpa kredensial. Jika repositori sudah tersedia, jalankan langkah instalasi dari folder proyek.
+
 ```bash
-git clone https://github.com/Mufid2225/ai-telegram-bot.git
+git clone "$REPO_URL" ai-telegram-bot
 cd ai-telegram-bot
 npm install
 cp .env.example .env.local   # lalu isi nilainya; JANGAN commit .env.local
@@ -194,16 +246,24 @@ Aplikasi memuat `.env.local` (`override: true`); kredensial opsional yang tidak 
 4. **Deploy → New deployment → Web app**: Execute as **Me**, Who has access **Anyone**.
 5. Salin URL `/exec` ke `SHEET_WEBHOOK_URL`; restart bot.
 
+Jika bridge sudah di-deploy, publikasikan perubahan `MoneyTracker.gs` sebagai versi baru pada deployment Web App. Merilis kode bot saja tidak memperbarui Apps Script.
+
+### Channel dan OCR opsional
+
+Atur `CHANNEL_ID` secara lokal dan beri bot izin posting. Siapkan gambar milikmu di folder `local-assets/` dengan nama `style2-voucher-update.png`, `open_sticker.png`, dan `close_sticker.png`. Untuk laporan lokal, atur `ROUTER_DB_PATH` bila lokasi standar 9Router tidak tersedia. Jangan masukkan aset, database atau jalur privat ke Git.
+
+Tesseract memakai bahasa Indonesia dan Inggris. Pada pemakaian OCR pertama, data bahasa mungkin perlu diunduh. Cache `*.traineddata` di root proyek diabaikan Git.
+
 ### Menjalankan
 ```bash
 npm start
 ```
-atau PowerShell background runner: `scripts/nerissa-cli.ps1 start|status|stop`.
+atau PowerShell background runner: `scripts/nerissa-cli.ps1 start|status|restart|stop`.
 Bot connect long-polling, health check di `PORT`, dan membuat `data.db` otomatis.
 
 ### Test
 ```bash
-npm test        # 206 test, 100% offline (mock fetch, SQLite :memory:, tmp dir)
+npm test        # 100% offline (mock fetch, SQLite :memory:, tmp dir)
 node --check src/index.js
 ```
 
@@ -228,12 +288,23 @@ src/
 │                  # coingecko, fx, weather, worldbank, pending, reminder,
 │                  # workspace, inputRequest, money
 └── utils/         # cache, telegram, errors, http, soul, infoInput
-test/              # 206 test offline (node --test)
+test/              # test offline (node --test)
 ```
 
 ## Dependencies
 
 `telegraf`, `better-sqlite3`, `yahoo-finance2`, `tesseract.js`, `pdf-parse`, `mammoth`, `dayjs`, `dotenv`, `canvas` + `chart.js` + `chartjs-node-canvas` (grafik PNG), native `fetch`.
+
+## Pemeriksaan sebelum commit
+
+Tinjau `git status --short` dan `git diff --cached --name-only`. Pastikan file lokal dan hasil pemindaian tidak ikut staging. Jalankan tes, lalu pindai index dan riwayat lokal dengan Gitleaks 8.x.
+
+```sh
+gitleaks git --staged --redact=100 --no-banner
+gitleaks git --log-opts="--all" --redact=100 --no-banner
+```
+
+Pemindaian index tidak mencakup file yang belum di-stage. Tinjau juga file baru secara lokal. Jika menemukan dugaan kredensial, tunda publikasi dan periksa riwayat tanpa menyalin nilainya.
 
 ## Catatan
 

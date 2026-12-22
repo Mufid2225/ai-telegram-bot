@@ -151,7 +151,7 @@ async function executeStockInput(text) {
 export async function tryHandleInfoInput({ ctx, text, userId, inputStore }) {
   if (!inputStore) return null;
   const state = await inputStore.get(userId);
-  if (!state) return null;
+  if (!state || state.tool === "router-date") return null;
 
   if (isCancelText(text)) {
     await inputStore.clear(userId);

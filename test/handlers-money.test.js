@@ -129,6 +129,21 @@ test("handleMoneyCallback restores pending status on transient sheets error and 
   }
 });
 
+test("voucher write timeout does not allow a second save", async () => {
+  const db = createDatabase(":memory:", { quiet: true });
+  try {
+    const pendingStore = createPendingActionsStore(db);
+    const draft = await pendingStore.create({ userId: "123", kind: "rewards_create", payload: { product: "Voucher", code: "DUMMY-CODE", accountAlias: "Test" }, summaryText: "Draft" });
+    let writes = 0;
+    const sheetsService = { createReward: async () => { writes++; throw new Error("Timeout"); } };
+    for (let i = 0; i < 2; i++) {
+      await handleMoneyCallback({ ctx: makeCallbackCtx("123"), actionType: "confirm", actionId: draft.id, allowedUserId: "123", pendingStore, sheetsService, stepMs: 0 });
+    }
+    assert.equal(writes, 1);
+    assert.equal((await pendingStore.getById(draft.id, "123")).status, "unknown");
+  } finally { db.end(); }
+});
+
 test("sendFinanceChart retries once on transient upload failure and degrades gracefully", async () => {
   const buf = Buffer.from("png");
   let attempts = 0;

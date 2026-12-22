@@ -26,13 +26,16 @@ $Port = Get-ConfiguredPort
 
 function Get-RunningBotProcesses {
   $Found = [Collections.Generic.List[object]]::new()
+  $TrackedPid = $null
   if (Test-Path -LiteralPath $StateFile) {
     try {
       $Meta = Get-Content -LiteralPath $StateFile -Raw | ConvertFrom-Json
       if ($Meta.Pid) {
         $Proc = Get-CimInstance Win32_Process -Filter "ProcessId = $([int]$Meta.Pid)" -ErrorAction SilentlyContinue
-        if ($Proc -and $Proc.Name -match '^node') {
+        $Started = [datetime]::Parse($Meta.StartedAt)
+        if ($Proc -and $Proc.Name -match '^node' -and $Proc.CommandLine -match 'src[/\\]index\.js' -and $Proc.CreationDate -le $Started -and $Proc.CreationDate -gt $Started.AddMinutes(-1)) {
           $Found.Add($Proc)
+          $TrackedPid = [int]$Proc.ProcessId
         }
       }
     } catch {}
@@ -42,7 +45,7 @@ function Get-RunningBotProcesses {
   $AllNode = Get-CimInstance Win32_Process -Filter "Name = 'node.exe'" -ErrorAction SilentlyContinue
   foreach ($Proc in @($AllNode)) {
     $Cmd = [string]$Proc.CommandLine
-    if ($Cmd -match 'src[/\\]index\.js' -and ($Cmd -match $EscapedRoot -or $Proc.ExecutablePath)) {
+    if ($Cmd -match 'src[/\\]index\.js' -and ($Cmd -match $EscapedRoot -or $TrackedPid -eq [int]$Proc.ProcessId)) {
       if (-not ($Found | Where-Object { $_.ProcessId -eq $Proc.ProcessId })) {
         $Found.Add($Proc)
       }
@@ -73,7 +76,7 @@ function Show-BotRunning([int]$BotPid, [int]$BotPort, [bool]$Healthy) {
 }
 
 function Stop-BotInternal {
-  $Procs = Get-RunningBotProcesses
+  $Procs = @(Get-RunningBotProcesses)
   if (-not $Procs -or $Procs.Count -eq 0) {
     Remove-Item -LiteralPath $StateFile -Force -ErrorAction SilentlyContinue
     return $false
@@ -86,11 +89,16 @@ function Stop-BotInternal {
 }
 
 function Start-BotInternal {
-  $Existing = Get-RunningBotProcesses
+  $Existing = @(Get-RunningBotProcesses)
   if ($Existing -and $Existing.Count -gt 0) {
     $Healthy = Test-BotHealth $Port
     Show-BotRunning $Existing[0].ProcessId $Port $Healthy
     return
+  }
+
+  $PortOwners = @(Get-NetTCPConnection -State Listen -LocalPort $Port -ErrorAction SilentlyContinue | Select-Object -ExpandProperty OwningProcess -Unique)
+  if ($PortOwners.Count -gt 0) {
+    throw "Port $Port sedang dipakai proses lain; periksa pemilik port sebelum menjalankan Nerissa."
   }
 
   $Node = Get-Command node -ErrorAction SilentlyContinue
@@ -103,7 +111,7 @@ function Start-BotInternal {
   if (Test-Path -LiteralPath $StderrLog) { Remove-Item -LiteralPath $StderrLog -Force -ErrorAction SilentlyContinue }
 
   $Proc = Start-Process -FilePath $Node.Source `
-    -ArgumentList @('src/index.js') `
+    -ArgumentList @('"' + (Join-Path $ProjectRoot 'src/index.js') + '"') `
     -WorkingDirectory $ProjectRoot `
     -WindowStyle Hidden `
     -PassThru `
@@ -147,12 +155,14 @@ switch ($Command) {
     Start-BotInternal
   }
   'status' {
-    $Existing = Get-RunningBotProcesses
+    $Existing = @(Get-RunningBotProcesses)
     if ($Existing -and $Existing.Count -gt 0) {
       $Healthy = Test-BotHealth $Port
       Show-BotRunning $Existing[0].ProcessId $Port $Healthy
     } else {
-      Write-Host "Nerissa Bot sedang tidak berjalan." -ForegroundColor Yellow
+      Write-Host "Proses Nerissa yang dapat diverifikasi tidak ditemukan." -ForegroundColor Yellow
+      $PortOwners = @(Get-NetTCPConnection -State Listen -LocalPort $Port -ErrorAction SilentlyContinue)
+      if ($PortOwners.Count -gt 0) { Write-Host "  Port $Port sedang dipakai proses yang belum teridentifikasi; periksa sebelum menjalankan bot." -ForegroundColor Yellow }
       Write-Host "  Jalankan   : nerissa"
     }
   }

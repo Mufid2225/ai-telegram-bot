@@ -10,7 +10,7 @@
 
 ## Global Constraints
 
-- Public repo (`Mufid2225/ai-telegram-bot`): NEVER put real spreadsheet URLs, secrets, or personal data in code, tests, or docs.
+- Public repo: NEVER put real spreadsheet URLs, secrets, or personal data in code, tests, or docs.
 - Read-Only Protection: `Usage`, `Dashboard`, and `Database` tabs are strictly read-only; `update_allocations` MUST only modify Column B (`%`) on `Income` and refuse to overwrite formula cells.
 - Strict Mutation Gate: `money_propose_update_allocations` MUST create a SQLite `pending_actions` draft (`money:(confirm|cancel):<id>`) requiring `ALLOWED_USER_ID` confirmation.
 - Verification before completion: Full `npm test` and `node --check` on all `.js` files must pass after the final edit.

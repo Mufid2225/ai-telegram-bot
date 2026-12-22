@@ -58,7 +58,7 @@ Telegram User (/menu -> Workspace / KB)
 
 ## 4. Database, Config & Security Design
 
-### 4.1 Environment Configuration ([src/config.js](file:///c:/Project/ai-telegram-bot/src/config.js) & [.env.example](file:///c:/Project/ai-telegram-bot/.env.example))
+### 4.1 Environment Configuration ([src/config.js](../../../src/config.js) & [.env.example](../../../.env.example))
 Add optional fields in `validateConfig(env = process.env)`:
 - `trelloApiKey`: `(env.TRELLO_API_KEY || "").trim()`
 - `trelloApiToken`: `(env.TRELLO_API_TOKEN || "").trim()`
@@ -68,7 +68,7 @@ Add optional fields in `validateConfig(env = process.env)`:
 
 **Public-repo rule:** Because `dotenv.config({ path: ".env.local", override: true })` only overwrites keys present in `.env.local`, existing Windows User Environment Variables remain accessible when omitted from `.env.local`, and `.env.example` documents generic placeholder paths/values only (no personal paths, tokens, or IDs committed anywhere).
 
-### 4.2 SQLite Schema Additions ([src/database.js](file:///c:/Project/ai-telegram-bot/src/database.js))
+### 4.2 SQLite Schema Additions ([src/database.js](../../../src/database.js))
 Add two lightweight tables to `initSchema(db)`:
 1. `active_context`:
    - `user_id TEXT PRIMARY KEY`
@@ -82,7 +82,7 @@ Add two lightweight tables to `initSchema(db)`:
    - `payload_json TEXT NOT NULL`
    - `created_at TEXT NOT NULL`
 
-### 4.3 Secret Redaction ([src/utils/errors.js](file:///c:/Project/ai-telegram-bot/src/utils/errors.js))
+### 4.3 Secret Redaction ([src/utils/errors.js](../../../src/utils/errors.js))
 Extend `redactSecrets(text)` to sanitize:
 - Trello query parameters: `([?&](?:key|token)=)[^&\s]+` → `$1[REDACTED]`
 - Common secret/token headers and tokens (`Bearer ...`, `ntn_...`, `secret_...`, `ATTA...`).
@@ -147,7 +147,7 @@ Every REST client accepts `(config, fetchImpl = fetch)` with `AbortSignal.timeou
 - Update `buildConfirmExtra(pendingAction)` in `src/utils/telegram.js` so `money` drafts continue emitting `money:(confirm|cancel):<id>` while workspace drafts emit `action:(confirm|cancel):<id>`.
 - Implement unified executor `executeConfirmedWorkspaceAction(action, services)` (handling `trello_create_card`, `trello_move_card`, `trello_update_card`, `notion_create_page`, `notion_update_page`, `superhuman_add_row`, `superhuman_update_row`) called by `src/handlers/actions.js` (and `handleMoneyCallback` stays compatible for `money:*` callbacks or shares the same atomic claim/progress/restore pattern).
 
-### 5.4 Interactive Menu & Workspace Flow ([src/handlers/menu.js](file:///c:/Project/ai-telegram-bot/src/handlers/menu.js) + `src/handlers/workspace-menu.js`)
+### 5.4 Interactive Menu & Workspace Flow ([src/handlers/menu.js](../../../src/handlers/menu.js) + `src/handlers/workspace-menu.js`)
 Keep `menu.js` concise and modular by placing workspace view builders + callback handlers in `src/handlers/workspace-menu.js` and wiring them cleanly from `menu.js`:
 - Add 2 rows to `homeView()` in `menu.js`:
   - `[ 📋 Trello ] [ 📓 Notion ]`
@@ -158,7 +158,7 @@ Keep `menu.js` concise and modular by placing workspace view builders + callback
   - Platform button → fetches live sources → renders numbered inline buttons using short `callback_refs`.
   - Source button → stores `active_context` → fetches live overview → displays paginated lists/tables/schema/sample + chat command hints + `[ 🔍 Intip Isi ]` / `[ 🔄 Refresh ]` / `[ « Ganti Sumber ]` / `[ « Menu Utama ]`.
 
-### 5.5 AI Tool Calling & System Prompt ([src/tools.js](file:///c:/Project/ai-telegram-bot/src/tools.js), `src/tools/workspace.js`, & [src/handlers/messages.js](file:///c:/Project/ai-telegram-bot/src/handlers/messages.js))
+### 5.5 AI Tool Calling & System Prompt ([src/tools.js](../../../src/tools.js), `src/tools/workspace.js`, & [src/handlers/messages.js](../../../src/handlers/messages.js))
 - Define the new workspace tools cleanly in `src/tools/workspace.js` and merge them into `tools` / `executeTool` in `src/tools.js` (keeping files focused and modular):
   - **Trello:** `trello_list_boards`, `trello_get_board_lists`, `trello_search_cards`, `trello_propose_create_card`, `trello_propose_move_card`, `trello_propose_update_card`
   - **Notion:** `notion_list_sources`, `notion_get_database_schema`, `notion_query_database`, `notion_propose_create_page`, `notion_propose_update_page`

@@ -112,9 +112,9 @@ export async function expensesView(sheetsService, offsetRaw) {
     ? slice
         .map(
           (e) =>
-            `#${e.rowNumber} | ${e.date} | ${e.uraian} | ${formatIDR(e.nilai)} (${e.kategori} - ${e.bank})`
+            `${e.date} · ${formatIDR(e.nilai)}\n${e.uraian}\n${e.kategori} · ${e.bank} · #${e.rowNumber}`
         )
-        .join("\n")
+        .join("\n\n")
     : "Belum ada pengeluaran untuk bulan ini.";
 
   const pagerRow = [];
@@ -271,8 +271,70 @@ async function surplusView(sheetsService) {
   };
 }
 
+function rewardsHubView() {
+  return {
+    text: "🎟 Microsoft Rewards\n\nPilih data yang ingin dilihat. Semua akun dihitung dengan laju 120 poin per hari; target bisa berbeda untuk tiap akun. Untuk menambah akun, memperbarui poin, atau mencatat voucher/penjualan, gunakan /rewards.",
+    extra: { reply_markup: { inline_keyboard: [
+      [{ text: "👤 Akun & Progres", callback_data: "menu:rewards:accounts" }],
+      [{ text: "🎟 Kode Tersedia", callback_data: "menu:rewards:available" }, { text: "💸 Penjualan", callback_data: "menu:rewards:sales" }],
+      [{ text: "📊 Ringkasan", callback_data: "menu:rewards:summary" }],
+      [{ text: "ℹ️ Panduan", callback_data: "menu:rewards:help" }],
+      [{ text: "« Menu Utama", callback_data: "menu:home" }],
+    ] } },
+  };
+}
+
+function rewardsSubView(title, body, refreshAction) {
+  return {
+    text: `${title}\n\n${body}`.slice(0, 4000),
+    extra: { reply_markup: { inline_keyboard: [
+      [{ text: "🔄 Refresh", callback_data: `menu:${refreshAction}` }],
+      [{ text: "« Rewards", callback_data: "menu:rewards" }, { text: "« Menu Utama", callback_data: "menu:home" }],
+    ] } },
+  };
+}
+
+function maskRewardsCode(code) {
+  const value = String(code || "");
+  if (value.length <= 4) return "••••";
+  const visible = Math.min(4, Math.ceil(value.length / 4));
+  return `${value.slice(0, visible)}••••${value.slice(-visible)}`;
+}
+
 export function resolveMoneyMenuTask(action, sheetsService) {
-  if (action === "rewards") return async () => {
+  if (action === "rewards") return () => rewardsHubView();
+  if (action === "rewards:accounts") return async () => {
+    const result = await sheetsService.listRewardsAccounts();
+    const accounts = result?.accounts || [];
+    const body = accounts.length ? accounts.map((a) => {
+      const pct = a.targetPoints > 0 ? Math.min(100, Math.round((a.currentPoints / a.targetPoints) * 100)) : 0;
+      return `${a.alias}: ${Number(a.currentPoints).toLocaleString("id-ID")} / ${Number(a.targetPoints).toLocaleString("id-ID")} poin (${pct}%)\n   Sisa ${Number(a.remainingPoints).toLocaleString("id-ID")} • 120 poin/hari • target ${a.estimatedTargetAt || "tercapai"} • update ${a.updatedAt || "-"}${a.note ? `\n   Catatan: ${a.note}` : ""}`;
+    }).join("\n\n") : "Belum ada akun. Tambahkan lewat /rewards, misalnya: catat akun Hexa 9400 target 13000.";
+    return rewardsSubView("👤 Akun & Progres Rewards", body, "rewards:accounts");
+  };
+  if (action === "rewards:available" || action === "rewards:sales") return async () => {
+    const available = action === "rewards:available";
+    const result = await sheetsService.listRewards({ status: available ? "tersedia" : "terjual", limit: 50 });
+    const items = result?.items || [];
+    const body = items.length ? items.map((x) => {
+      const code = maskRewardsCode(x.code);
+      return available
+        ? `#${x.id} | ${x.product}${x.denomination ? ` ${x.denomination}` : ""} | kode ${code}\n   Akun ${x.accountAlias} • redeem ${x.redeemedAt || "-"}${x.note ? `\n   Catatan: ${x.note}` : ""}`
+        : `#${x.id} | ${x.product} | ${x.soldAt || "-"} | $${Number(x.priceUsd || 0).toFixed(2)} • ${x.paymentStatus}\n   Buyer: ${x.buyer || "-"} • akun ${x.accountAlias} • kode ${code}`;
+    }).join("\n\n") : available ? "Tidak ada voucher tersedia." : "Belum ada voucher terjual.";
+    const title = available ? `🎟 Voucher Tersedia (${result?.total || 0})` : `💸 Penjualan Rewards (${result?.total || 0})`;
+    return rewardsSubView(title, body, available ? "rewards:available" : "rewards:sales");
+  };
+  if (action === "rewards:summary") return async () => {
+    const result = await sheetsService.getRewardsSummary({});
+    const s = result?.summary || {};
+    const sales = result?.sales || [];
+    const lines = sales.slice(0, 12).map((x) => `#${x.id} | ${x.product} | buyer ${x.buyer || "-"} | ${x.soldAt || "-"} | $${Number(x.priceUsd || 0).toFixed(2)} | ${x.paymentStatus}`);
+    const body = `Tersedia: ${s.availableCount || 0} | Terjual: ${s.soldCount || 0}\nPending: ${s.pendingCount || 0} | Paid: ${s.paidCount || 0} | Canceled: ${s.canceledCount || 0}\nTerkumpul (paid): $${Number(s.paidUsd || 0).toFixed(2)} / Rp ${Math.round(s.paidIdr || 0).toLocaleString("id-ID")}\n\nPenjualan terbaru:\n${lines.join("\n") || "Belum ada penjualan."}`;
+    return rewardsSubView("📊 Ringkasan Microsoft Rewards", body, "rewards:summary");
+  };
+  if (action === "rewards:help") return () => rewardsSubView("ℹ️ Panduan Rewards", "Tambah akun dan progres lewat /rewards, misalnya: catat akun Hexa 9400 target 13000. Update poin dengan: update poin Hexa jadi 9800. Catatan akun opsional. Semua perubahan memakai konfirmasi Simpan/Batal.", "rewards:help");
+  if (action === "rewards:legacy") return async () => {
     const result = await sheetsService.getRewardsSummary({});
     const s = result?.summary || {};
     const sales = result?.sales || [];

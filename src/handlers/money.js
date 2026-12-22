@@ -1,3 +1,5 @@
+import { conversationContext } from '../services/chat-context.js';
+import { logFailure } from '../utils/diagnostics.js';
 import {
   normalizeMonthName,
   formatSummaryText,
@@ -13,6 +15,10 @@ import { runWithTyping } from "../utils/telegram.js";
 import { runPendingConfirmation } from "./actions.js";
 
 const MONEY_TOOL_NAMES = new Set([
+  "rewards_help",
+  "rewards_accounts_list",
+  "rewards_propose_add_account",
+  "rewards_propose_update_account",
   "get_current_time",
   "calculate",
   "money_get_options",
@@ -41,6 +47,7 @@ const MONEY_TOOL_NAMES = new Set([
 ]);
 
 const moneyTools = tools.filter((t) => MONEY_TOOL_NAMES.has(t.function.name));
+const rewardsTools = moneyTools.filter(({ function: fn }) => fn.name.startsWith('rewards_') || ['get_current_time', 'calculate'].includes(fn.name));
 
 export async function handleMoneyCallback({
   ctx,
@@ -86,7 +93,7 @@ export async function sendFinanceChart(ctx, chart, caption) {
       await ctx.replyWithPhoto({ source: chart, filename: "moneytracker.png" }, { caption });
       return true;
     } catch (error) {
-      console.error(`/keuangan chart attempt ${attempt + 1} error:`, error.message);
+      logFailure('keuangan.chart.' + (attempt + 1), error);
       if (attempt === 0) await new Promise((resolve) => setTimeout(resolve, 400));
     }
   }
@@ -103,7 +110,7 @@ export async function handleTargetCommand({ ctx, callAI, pool, sheetsService, pe
         `${formatTargetsList(res?.targets || [])}\n\n` +
         `Tips: /target beli SSD 1.5jt • /target nabung SSD 300rb • atau chat "cek sisa uang bulan kemarin"`,
       onError: (error) => {
-        console.error("/target error:", error);
+        logFailure('/target', error);
         return formatFriendlyError(error, "membaca daftar target tabungan");
       },
     });
@@ -125,6 +132,7 @@ export async function handleTargetCommand({ ctx, callAI, pool, sheetsService, pe
             `- Jika target ambigu atau nominal belum jelas, tanyakan ramah tanpa membuat draft.`
           ),
         },
+        ...conversationContext(pool, ctx.from.id, input),
         { role: "user", content: input },
       ],
       ctx,
@@ -132,7 +140,7 @@ export async function handleTargetCommand({ ctx, callAI, pool, sheetsService, pe
     ),
     getPendingAction: () => toolContext.pendingAction,
     onError: (error) => {
-      console.error("/target error:", error);
+      logFailure('/target', error);
       return formatFriendlyError(error, "memproses /target");
     },
   });
@@ -141,22 +149,25 @@ export async function handleTargetCommand({ ctx, callAI, pool, sheetsService, pe
 export function registerMoneyHandlers(bot, { config, callAI, pool, sheetsService, pendingStore, reminderStore, dateStr }) {
   bot.command("rewards", async (ctx) => {
     const input = String(ctx.message?.text || "").replace(/^\/rewards(?:@\S+)?\s*/i, "").trim();
-    const toolContext = { userId: String(ctx.from.id), pool, sheetsService, pendingStore, reminderStore };
+    const summaryOnly = !input || /^(?:(?:cek|lihat|tampilkan)\s+)?(?:ringkasan|summary|rekap)(?:\s+rewards)?[.!?]?$/i.test(input);
+    const dateStr = new Date().toLocaleDateString('id-ID', { timeZone: 'Asia/Jakarta', dateStyle: 'long' });
+    const toolContext = { userId: String(ctx.from.id), pool, sheetsService, pendingStore, reminderStore, privateChat: ctx.chat?.type === "private", channelId: process.env.CHANNEL_ID, callAI };
     await runWithTyping({
       ctx,
-      task: () => input
+      task: () => !summaryOnly
         ? callAI([
             { role: "system", content: buildSystemPrompt(
-              `Mode: /rewards Microsoft Rewards. Hari ini: ${dateStr}. Jika ditanya kolom atau cara mengisi, gunakan rewards_help. Semua perubahan wajib lewat rewards_propose_* untuk konfirmasi Simpan/Batal. Gunakan rewards_list atau rewards_summary untuk membaca. Untuk menambah voucher, minta produk, kode lengkap, dan alias akun; kode lengkap hanya boleh ada dalam draft internal/tool, jangan pernah tampilkan ke user. Daftar hanya menampilkan kode tersamarkan. Untuk menjual voucher, cari ID dengan rewards_list dahulu, lalu rewards_propose_sell dengan harga USD, nama/alias buyer, dan tanggal jual yang disebut user; kurs USD/IDR diambil otomatis. Untuk status pembayaran, rewards_propose_payment. Jangan berasumsi user meminta perubahan bila hanya bertanya.`
+              `Mode: /rewards Microsoft Rewards. Hari ini: ${dateStr}. Jika ditanya kolom atau cara mengisi, gunakan rewards_help. Untuk progres poin gunakan rewards_accounts_list; semua akun naik 120 poin/hari, sedangkan target berbeda per akun. Tambah akun dengan rewards_propose_add_account dan update poin/target/catatan dengan rewards_propose_update_account. Untuk voucher gunakan rewards_list/rewards_summary. Semua perubahan wajib lewat rewards_propose_* untuk konfirmasi Simpan/Batal. Kode lengkap hanya boleh ada dalam draft internal/tool, jangan tampilkan ke user; daftar menampilkan kode tersamarkan. Untuk menjual voucher, cari ID dengan rewards_list dahulu, lalu rewards_propose_sell dengan harga USD, nama/alias buyer, dan tanggal jual yang disebut user; kurs USD/IDR otomatis. Untuk status pembayaran, rewards_propose_payment. Jangan berasumsi user meminta perubahan bila hanya bertanya.`
             ) },
+            ...conversationContext(pool, ctx.from.id, input),
             { role: "user", content: input },
-          ], ctx, { tools: moneyTools, executeTool, toolContext })
+          ], ctx, { tools: rewardsTools, executeTool, toolContext })
         : sheetsService.getRewardsSummary({}).then((result) => {
             const s = result?.summary || {};
             return `📊 Ringkasan Microsoft Rewards\n- Tersedia: ${s.availableCount || 0}\n- Terjual: ${s.soldCount || 0}\n- Pending: ${s.pendingCount || 0}\n- Paid: ${s.paidCount || 0}\n- Canceled: ${s.canceledCount || 0}\n- Terkumpul paid: $${Number(s.paidUsd || 0).toFixed(2)} / Rp ${Math.round(s.paidIdr || 0).toLocaleString("id-ID")}`;
           }),
       onError: (error) => {
-        console.error("/rewards error:", error);
+        logFailure('/rewards', error);
         return formatFriendlyError(error, "membaca atau mengelola Rewards");
       },
       getPendingAction: () => toolContext.pendingAction,
@@ -194,6 +205,7 @@ export function registerMoneyHandlers(bot, { config, callAI, pool, sheetsService
               `- Jika ada data wajib yang benar-benar kurang atau ambigu (misal nominal tidak ada), tanyakan ramah dan singkat tanpa membuat draft.`
             ),
           },
+          ...conversationContext(pool, ctx.from.id, input),
           { role: "user", content: input },
         ],
         ctx,
@@ -201,7 +213,7 @@ export function registerMoneyHandlers(bot, { config, callAI, pool, sheetsService
       ),
       getPendingAction: () => toolContext.pendingAction,
       onError: (error) => {
-        console.error("/catat error:", error);
+        logFailure('/catat', error);
         return formatFriendlyError(error, "memproses /catat");
       },
     });
@@ -214,7 +226,7 @@ export function registerMoneyHandlers(bot, { config, callAI, pool, sheetsService
       task: () => sheetsService.getSummary({ month, year }),
       formatText: (data) => formatSummaryText(data),
       onError: (error) => {
-        console.error("/keuangan error:", error);
+        logFailure('/keuangan', error);
         return formatFriendlyError(error, "membaca ringkasan keuangan");
       },
     });
@@ -235,7 +247,7 @@ export function registerMoneyHandlers(bot, { config, callAI, pool, sheetsService
       task: () => sheetsService.listExpenses({ month, year, limit: 15 }),
       formatText: (rows) => formatExpensesList(rows, `${month} ${year}`),
       onError: (error) => {
-        console.error("/pengeluaran error:", error);
+        logFailure('/pengeluaran', error);
         return formatFriendlyError(error, "membaca daftar pengeluaran");
       },
     });
@@ -253,8 +265,8 @@ export function registerMoneyHandlers(bot, { config, callAI, pool, sheetsService
         sheetsService,
       });
     } catch (error) {
-      console.error("Money callback error:", error);
-      await ctx.answerCbQuery(`Error: ${error.message}`).catch(() => {});
+      logFailure('Money callback', error);
+      await ctx.answerCbQuery('Permintaan gagal. Periksa status sebelum mencoba lagi.').catch(() => {});
     }
   });
 }

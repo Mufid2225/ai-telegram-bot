@@ -13,6 +13,18 @@ const fakeCtx = {
   telegram: { sendChatAction: async () => {} },
 };
 
+test("voucher draft returns immediately after tool without another AI request", async () => {
+  let requests = 0;
+  const callAI = createAIService(cfg, async () => {
+    requests++;
+    return new Response(JSON.stringify({ choices: [{ message: { tool_calls: [{ id: "1", function: { name: "draft", arguments: "{}" } }] } }] }), { status: 200 });
+  });
+  const toolContext = {};
+  const reply = await callAI([], fakeCtx, { tools: [{}], toolContext, executeTool: async () => { toolContext.pendingAction = { kind: "rewards_create" }; return "Draft siap"; } });
+  assert.equal(reply, "Draft siap");
+  assert.equal(requests, 1);
+});
+
 test("callAI works without tools and strips markdown", async () => {
   const bodies = [];
   const callAI = createAIService(cfg, async (_url, init) => {

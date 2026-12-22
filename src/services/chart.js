@@ -1,3 +1,4 @@
+import { logFailure } from '../utils/diagnostics.js';
 import YahooFinance from "yahoo-finance2";
 import { ChartJSNodeCanvas } from "chartjs-node-canvas";
 import "chart.js/auto";
@@ -261,7 +262,7 @@ export async function getChartImage(symbol, data, period = "1m", theme = "dark")
 
     return final.toBuffer("image/png");
   } catch (e) {
-    console.error("[CHART] render error:", e.message);
+    logFailure('CHART', e);
     return null;
   }
 }
@@ -334,7 +335,7 @@ export async function getFinanceChartImage(summary) {
   try {
     return await canvas.renderToBuffer(config, "image/png");
   } catch (e) {
-    console.error("[FINANCE CHART] render error:", e.message);
+    logFailure('FINANCE CHART', e);
     return null;
   }
 }

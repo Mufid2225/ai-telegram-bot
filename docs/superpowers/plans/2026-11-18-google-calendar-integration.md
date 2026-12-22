@@ -10,7 +10,7 @@
 
 ## Global Constraints
 
-- Public repo (`Mufid2225/ai-telegram-bot`): NEVER put personal email addresses, real calendar/event IDs, tokens, or local personal paths into code, tests, or docs. Use `"primary"` as the default calendar alias.
+- Public repo: NEVER put personal email addresses, real calendar/event IDs, tokens, or local personal paths into code, tests, or docs. Use `"primary"` as the default calendar alias.
 - Read operations (`calendar_list_calendars`, `calendar_list_events`) run directly; ALL mutations (`create`, `update`, `delete`) MUST create `pending_actions` drafts requiring `[✅ Simpan]` click from `ALLOWED_USER_ID`.
 - All Telegram messages follow `SOUL.md` plain-text formatting (no `**`, `*`, `#`, or backticks).
 - All inline `callback_data` strings MUST stay `<= 64` bytes via `workspaceStore.createCallbackRef`.

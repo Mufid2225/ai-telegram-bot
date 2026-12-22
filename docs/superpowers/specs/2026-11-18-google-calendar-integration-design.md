@@ -45,7 +45,7 @@ Telegram User (/menu -> 📅 Google Calendar OR Natural Chat)
 
 ---
 
-## 4. Google Apps Script Additions ([apps-script/MoneyTracker.gs](file:///c:/Project/ai-telegram-bot/apps-script/MoneyTracker.gs))
+## 4. Google Apps Script Additions ([apps-script/MoneyTracker.gs](../../../apps-script/MoneyTracker.gs))
 
 Add a one-click helper `authorizeCalendar()` (for triggering Google's OAuth consent prompt inside the Apps Script editor) and 5 new `doPost` actions sharing the existing `SHEET_API_SECRET` guard:
 

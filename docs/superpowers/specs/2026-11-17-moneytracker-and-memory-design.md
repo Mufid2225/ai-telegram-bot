@@ -96,13 +96,13 @@ Deployed as a Google Apps Script Web App inside the `MoneyTracker` spreadsheet (
 
 ## 5. Bot Module Architecture
 
-### 5.1 Configuration ([src/config.js](file:///c:/Project/ai-telegram-bot/src/config.js))
+### 5.1 Configuration ([src/config.js](../../../src/config.js))
 - Add optional config fields:
   - `sheetWebhookUrl`: `(env.SHEET_WEBHOOK_URL || "").trim().replace(/\/$/, "")`
   - `sheetApiSecret`: `(env.SHEET_API_SECRET || "").trim()`
 - Keep them optional in `validateConfig` so existing bot commands and unit tests continue working without breaking. When a MoneyTracker action is invoked while unconfigured, return a clear setup error message.
 
-### 5.2 Database Schema ([src/database.js](file:///c:/Project/ai-telegram-bot/src/database.js))
+### 5.2 Database Schema ([src/database.js](../../../src/database.js))
 Add two tables to `initDB()`:
 - `pending_actions`:
   - `id TEXT PRIMARY KEY`
@@ -125,7 +125,7 @@ Add two tables to `initDB()`:
 - `createSheetsService(config, fetchImpl = fetch)`:
   - Wraps `POST` calls to `config.sheetWebhookUrl` with `{ secret: config.sheetApiSecret, action, ...payload }`, `redirect: "follow"` (required for Google Apps Script `/exec` URLs), 15s timeout, and structured error handling (`{ ok, data, error }`).
 
-### 5.4 AI Tool-Calling Upgrade ([src/services/ai.js](file:///c:/Project/ai-telegram-bot/src/services/ai.js))
+### 5.4 AI Tool-Calling Upgrade ([src/services/ai.js](../../../src/services/ai.js))
 - Extend `createAIService(config, fetchImpl = fetch)` so `callAI(messages, ctx, options = {})` accepts optional `{ tools, executeTool, toolContext, maxSteps = 5 }`:
   - When `tools` is omitted, behavior is unchanged (100% compatible with `/saham`, `/ekonomi`, `/cari`).
   - When `tools` is provided:
@@ -134,7 +134,7 @@ Add two tables to `initDB()`:
     - When assistant returns final text (or hits `maxSteps`), strips markdown via `stripMarkdown()` and returns text.
     - Returns side-channel metadata if needed (or tools attach `pendingAction` to `toolContext` so the handler automatically attaches Telegram inline buttons `[✅ Simpan] [❌ Batal]` to the reply!).
 
-### 5.5 Unified Tool Registry ([src/tools.js](file:///c:/Project/ai-telegram-bot/src/tools.js) & `src/services/money.js`)
+### 5.5 Unified Tool Registry ([src/tools.js](../../../src/tools.js) & `src/services/money.js`)
 Expose tools to chat & `/catat` / receipt OCR:
 - **Finance Read Tools (no confirmation needed):**
   - `money_get_summary({ month?, year? })`
@@ -152,7 +152,7 @@ Expose tools to chat & `/catat` / receipt OCR:
   - `save_note({ content, subject?, type? })` / `list_notes({ type? })` / `delete_note({ id })`
   - `save_reminder({ message, dueAt })` / `list_reminders()` / `delete_reminder({ id })`
 
-### 5.6 Chart Support ([src/services/chart.js](file:///c:/Project/ai-telegram-bot/src/services/chart.js))
+### 5.6 Chart Support ([src/services/chart.js](../../../src/services/chart.js))
 - Add `getFinanceChartImage(summary)` using `chartjs-node-canvas` to generate a clean horizontal bar chart comparing **Alokasi vs Realisasi** per category (highlighting overbudget bars in red), sent alongside `/keuangan` when requested or by default.
 
 ### 5.7 Handlers & Commands

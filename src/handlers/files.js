@@ -1,3 +1,4 @@
+import { logFailure } from '../utils/diagnostics.js';
 import Tesseract from "tesseract.js";
 import pdf from "pdf-parse";
 import mammoth from "mammoth";
@@ -6,6 +7,12 @@ import { tools, executeTool } from "../tools.js";
 import { formatFriendlyError } from "../utils/errors.js";
 import { buildSystemPrompt } from "../utils/soul.js";
 import { runWithTyping } from "../utils/telegram.js";
+import { preprocessOcrImage } from "../services/ocr.js";
+
+async function recognizeImage(buffer) {
+  const processed = await preprocessOcrImage(buffer);
+  return Tesseract.recognize(processed, "ind+eng");
+}
 
 export const MAX_FILE_SIZE = 10 * 1024 * 1024;
 export const MAX_EXTRACTED_TEXT = 30000;
@@ -48,6 +55,9 @@ export function registerFileHandlers(bot, {
       sheetsService,
       pendingStore,
       reminderStore,
+      privateChat: ctx.chat?.type === 'private',
+      channelId: process.env.CHANNEL_ID,
+      callAI,
       workspaceStore,
       trelloService,
       notionService,
@@ -62,7 +72,7 @@ export function registerFileHandlers(bot, {
         assertFileSize(photo);
         const caption = ctx.message.caption || "";
         const buffer = await downloadFile(photo.file_id);
-        const { data } = await Tesseract.recognize(buffer, "ind+eng");
+        const { data } = await recognizeImage(buffer);
         const ocrText = capExtractedText(data.text.trim());
         if (caption) await repository.saveMemory({ userId, extracted: extractTaskInfo(caption), content: caption, fileId: photo.file_id, fileType: "photo" });
         const text = caption
@@ -90,7 +100,7 @@ export function registerFileHandlers(bot, {
       },
       getPendingAction: () => toolContext.pendingAction,
       onError: (error) => {
-        console.error("Photo error:", error);
+        logFailure('Photo', error);
         return formatFriendlyError(error, "memproses foto");
       },
     });
@@ -104,6 +114,9 @@ export function registerFileHandlers(bot, {
       sheetsService,
       pendingStore,
       reminderStore,
+      privateChat: ctx.chat?.type === 'private',
+      channelId: process.env.CHANNEL_ID,
+      callAI,
       workspaceStore,
       trelloService,
       notionService,
@@ -122,7 +135,7 @@ export function registerFileHandlers(bot, {
         let extracted;
         if (mime === "application/pdf") extracted = (await pdf(buffer)).text;
         else if (mime === "application/vnd.openxmlformats-officedocument.wordprocessingml.document") extracted = (await mammoth.extractRawText({ buffer })).value;
-        else if (mime.startsWith("image/")) extracted = (await Tesseract.recognize(buffer, "ind+eng")).data.text;
+        else if (mime.startsWith("image/")) extracted = (await recognizeImage(buffer)).data.text;
         else extracted = `File terkirim: ${doc.file_name} (${mime}). Belum bisa diproses.`;
         extracted = capExtractedText(extracted);
         const text = caption
@@ -147,7 +160,7 @@ export function registerFileHandlers(bot, {
       },
       getPendingAction: () => toolContext.pendingAction,
       onError: (error) => {
-        console.error("Document handler error:", error);
+        logFailure('Document handler', error);
         return formatFriendlyError(error, "memproses file");
       },
     });

@@ -104,6 +104,16 @@ export function formatDraftPreview(kind, payload) {
   if (kind === "rewards_update") {
     return `📝 Draft Ubah Pembayaran Voucher ${payload.id}:\n- Status: ${payload.expectedPaymentStatus || "-"} → ${payload.paymentStatus}\n- Tanggal dibayar: ${payload.paidAt || "-"}`;
   }
+  if (kind === "rewards_account_create") {
+    return `📝 Draft Tambah Akun Microsoft Rewards:\n- Alias: ${payload.alias}\n- Poin saat ini: ${Number(payload.currentPoints).toLocaleString("id-ID")}\n- Target: ${Number(payload.targetPoints).toLocaleString("id-ID")} poin\n- Laju: 120 poin/hari\n- Catatan: ${payload.note || "-"}`;
+  }
+  if (kind === "rewards_account_update") {
+    const changes = [];
+    if (payload.currentPoints !== undefined) changes.push(`- Poin saat ini: ${Number(payload.currentPoints).toLocaleString("id-ID")}`);
+    if (payload.targetPoints !== undefined) changes.push(`- Target poin: ${Number(payload.targetPoints).toLocaleString("id-ID")}`);
+    if (payload.note !== undefined) changes.push(`- Catatan: ${payload.note || "-"}`);
+    return `📝 Draft Perbarui Akun Rewards ${payload.alias}:\n${changes.join("\n")}\n- Laju: 120 poin/hari`;
+  }
   if (kind === "add_expenses") {
     const lines = payload.items.map(
       (it, idx) =>
@@ -226,7 +236,7 @@ function formatPercentLabel(percent) {
 
 export function formatTargetsList(targets) {
   if (!targets?.length) {
-    return "🎯 Belum ada target tabungan tersimpan.\nContoh: /target beli monitor 3jt";
+    return "🎯 Target Tabungan\n━━━━━━━━━━━━━━━━━━━━\nBelum ada target tabungan tersimpan.\n\n💡 Contoh: /target beli monitor 3jt";
   }
   const lines = targets.map((t, idx) => {
     const pct = Number(t.progressPercent || 0);
@@ -239,29 +249,31 @@ export function formatTargetsList(targets) {
       details.join(" | ")
     );
   });
-  return `🎯 Daftar Target Tabungan (${targets.length} target):\n\n${lines.join("\n\n")}`;
+  return `🎯 Daftar Target Tabungan (${targets.length} target)\n━━━━━━━━━━━━━━━━━━━━\n${lines.join("\n\n")}`;
 }
 
 export function formatTargetLogsList(logs, label = "") {
-  if (!logs?.length) return `📭 Belum ada riwayat setoran${label ? ` untuk ${label}` : ""}.`;
+  if (!logs?.length) return `📒 Riwayat Setoran\n━━━━━━━━━━━━━━━━━━━━\nBelum ada riwayat setoran${label ? ` untuk ${label}` : ""}.`;
   const lines = logs.map((l) => {
     const extras = [];
     if (l.note) extras.push(l.note);
     if (l.sourcePeriod) extras.push(`Periode ${l.sourcePeriod}`);
     const suffix = extras.length ? ` (${extras.join(" • ")})` : "";
-    return `${l.logId} | ${l.date} | ${l.targetName} (${l.targetId}) | +${formatIDR(l.amount)}${suffix}`;
+    return `${l.date} · +${formatIDR(l.amount)}\n${l.targetName} (${l.targetId}) · ${l.logId}${suffix}`;
   });
-  return `📒 Riwayat Setoran Target${label ? ` (${label})` : ""}:\n\n${lines.join("\n")}`;
+  return `📒 Riwayat Setoran Target${label ? ` (${label})` : ""}\n━━━━━━━━━━━━━━━━━━━━\n${lines.join("\n\n")}`;
 }
 
 export function formatSurplusSummary(surplus, activeTargets = []) {
   const lines = [
-    `💰 Rekap Sisa Uang ${surplus.month} ${surplus.year} (${surplus.sourcePeriod}):`,
-    `- Total Income: ${formatIDR(surplus.totalIncome)}`,
-    `- Total Pengeluaran: ${formatIDR(surplus.totalRealisasi)}`,
-    `- Saldo Akhir Bulan: ${formatIDR(surplus.saldo)}`,
-    `- Sudah Dialokasikan ke Target: ${formatIDR(surplus.allocatedAmount)}`,
-    `- Sisa Bebas Belum Dialokasikan: ${formatIDR(surplus.availableSurplus)}`,
+    `💰 Rekap Sisa Uang ${surplus.month} ${surplus.year} (${surplus.sourcePeriod})`,
+    "━━━━━━━━━━━━━━━━━━━━",
+    `Total Income: ${formatIDR(surplus.totalIncome)}`,
+    `Total Pengeluaran: ${formatIDR(surplus.totalRealisasi)}`,
+    `Saldo Akhir Bulan: ${formatIDR(surplus.saldo)}`,
+    "",
+    `Sudah Dialokasikan ke Target: ${formatIDR(surplus.allocatedAmount)}`,
+    `Sisa Bebas Belum Dialokasikan: ${formatIDR(surplus.availableSurplus)}`,
   ];
   if (activeTargets.length) {
     lines.push("", "🎯 Target Aktif:");
@@ -279,24 +291,24 @@ export function formatSummaryText(summary) {
   const kpi = [
     `💵 Total Income: ${formatIDR(summary.totalIncome)}`,
     `📌 Total Alokasi: ${formatIDR(summary.totalAlokasi)}`,
-    `🧾 Total Realisasi: ${formatIDR(summary.totalRealisasi)} (${Number(summary.percentUsed || 0).toFixed(1)}%)`,
+    `🧾 Total Realisasi: ${formatIDR(summary.totalRealisasi)} (${Number(summary.percentUsed || 0).toFixed(1)}% dari alokasi)`,
     `💰 Saldo: ${formatIDR(summary.saldo)}`,
   ].join("\n");
 
   const cats = (summary.categories || []).map((c) => {
     const badge = c.overbudget ? " ⚠️ OVERBUDGET" : Number(c.progressPercent || 0) >= 100 ? " ✅" : "";
-    return `- ${c.kategori}: ${formatIDR(c.realisasi)} / ${formatIDR(c.alokasi)} (${Number(c.progressPercent || 0).toFixed(1)}%)${badge}`;
+    return `• ${c.kategori}: ${formatIDR(c.realisasi)} / ${formatIDR(c.alokasi)}\n  ${Number(c.progressPercent || 0).toFixed(1)}% dari alokasi${badge}`;
   });
 
-  return `${header}\n\n${kpi}\n\n📂 Per Kategori:\n${cats.join("\n") || "- Belum ada kategori"}`;
+  return `${header}\n\n📈 Ringkasan\n━━━━━━━━━━━━━━━━━━━━\n${kpi}\n\n📂 Per Kategori\n━━━━━━━━━━━━━━━━━━━━\n${cats.join("\n") || "- Belum ada kategori"}`;
 }
 
 export function formatExpensesList(expenses, label = "") {
   if (!expenses?.length) return `📭 Tidak ada data pengeluaran${label ? ` untuk ${label}` : ""}.`;
   const lines = expenses.map(
-    (e) => `#${e.rowNumber} | ${e.date} | ${e.uraian} | ${formatIDR(e.nilai)} (${e.kategori} - ${e.bank}/${e.transaksi})`
+    (e) => `${e.date} · ${formatIDR(e.nilai)}\n${e.uraian}\n${e.kategori} · ${e.bank}/${e.transaksi} · #${e.rowNumber}`
   );
-  return `🧾 Pengeluaran${label ? ` (${label})` : ""}:\n\n${lines.join("\n")}`;
+  return `🧾 Pengeluaran${label ? ` (${label})` : ""}\n━━━━━━━━━━━━━━━━━━━━\n${lines.join("\n\n")}`;
 }
 
 export async function executeConfirmedAction(action, sheetsService) {
@@ -315,6 +327,14 @@ export async function executeConfirmedAction(action, sheetsService) {
   if (kind === "rewards_update") {
     await sheetsService.updateReward(payload);
     return `Status pembayaran voucher ${payload.id} diperbarui menjadi ${payload.paymentStatus}.`;
+  }
+  if (kind === "rewards_account_create") {
+    const account = await sheetsService.createRewardsAccount(payload);
+    return `Akun Rewards ${account.alias} tersimpan: ${Number(account.currentPoints).toLocaleString("id-ID")}/${Number(account.targetPoints).toLocaleString("id-ID")} poin. Estimasi target ${account.estimatedTargetAt || "sudah tercapai"}.`;
+  }
+  if (kind === "rewards_account_update") {
+    const account = await sheetsService.updateRewardsAccount(payload);
+    return `Akun Rewards ${account.alias} diperbarui: ${Number(account.currentPoints).toLocaleString("id-ID")}/${Number(account.targetPoints).toLocaleString("id-ID")} poin. Sisa ${Number(account.remainingPoints).toLocaleString("id-ID")}; estimasi ${account.estimatedTargetAt || "target sudah tercapai"}.`;
   }
   if (kind === "add_expenses") {
     const res = await sheetsService.addExpenses(payload.items);
@@ -383,9 +403,9 @@ export function formatIncomeOverviewText(overview) {
   });
   return (
     `💵 Overview Tab Income (${overview?.month || "-"} ${overview?.year || ""})\n\n` +
-    `Sumber Pemasukan (Total ${formatIDR(overview?.totalIncome || 0)}):\n` +
+    `💰 Sumber Pemasukan (Total ${formatIDR(overview?.totalIncome || 0)})\n━━━━━━━━━━━━━━━━━━━━\n` +
     `${sources.join("\n") || "- Belum ada sumber income"}\n\n` +
-    `Alokasi Anggaran (Total Alokasi: ${formatPercentLabel(overview?.totalPercent || 0)}):\n` +
+    `📊 Alokasi Anggaran (Total Alokasi: ${formatPercentLabel(overview?.totalPercent || 0)})\n━━━━━━━━━━━━━━━━━━━━\n` +
     `${allocs.join("\n") || "- Belum ada baris alokasi"}`
   );
 }
@@ -396,7 +416,7 @@ export function formatUsageText(usage, { view = "month" } = {}) {
     if (view === "year") {
       const months = (usage.monthlyTotals || []).map((m) => `- ${m.month}: ${formatIDR(m.total)}`);
       return (
-        `📊 Rekap Usage — ${title} (Jan–Des)\n\n` +
+        `📊 Rekap Usage — ${title} (Jan–Des)\n━━━━━━━━━━━━━━━━━━━━\n` +
         `${months.join("\n") || "- Belum ada data"}\n\n` +
         `💰 Total: ${formatIDR(usage.yearTotal ?? 0)}`
       );
@@ -414,9 +434,9 @@ export function formatUsageText(usage, { view = "month" } = {}) {
     });
     return (
       `📋 Usage — ${title}\n` +
-      `Bulan: ${usage.month || "-"}\n\n` +
+      `Bulan: ${usage.month || "-"}\n━━━━━━━━━━━━━━━━━━━━\n` +
       `${items.join("\n") || "- Belum ada kategori"}\n\n` +
-      `💰 Total Realisasi ${usage.month || ""}: ${formatIDR(total)}`
+      `💰 Total Realisasi ${usage.month || ""}: ${formatIDR(total)}\nℹ️ Persentase menunjukkan bagian dari total pengeluaran.`
     );
   }
 

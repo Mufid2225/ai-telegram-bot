@@ -1,3 +1,5 @@
+import { redactSecrets } from '../utils/errors.js';
+import { logFailure } from '../utils/diagnostics.js';
 import { buildConfirmExtra, runWithProgress } from "../utils/telegram.js";
 
 /**
@@ -27,8 +29,11 @@ export async function runPendingConfirmation({
       await ctx.answerCbQuery("Draft sudah tidak aktif.");
       return;
     }
-    await pendingStore.markStatus(actionId, "cancelled");
-    await ctx.answerCbQuery("Dibatalkan.");
+    if (!await pendingStore.transition(actionId, userId, "pending", "cancelled")) {
+      await ctx.answerCbQuery("Draft sudah tidak aktif atau sedang diproses.");
+      return;
+    }
+    await ctx.answerCbQuery("Dibatalkan.").catch(() => {});
     const prev = ctx.callbackQuery?.message?.text || existing.summary_text || "Draft";
     await ctx.editMessageText(`${prev}\n\n❌ Dibatalkan.`);
     return;
@@ -49,7 +54,7 @@ export async function runPendingConfirmation({
     return;
   }
 
-  await ctx.answerCbQuery(progressText);
+  await ctx.answerCbQuery(progressText).catch(() => {});
   const prev = ctx.callbackQuery?.message?.text || claimed.summary_text;
   await runWithProgress({
     ctx,
@@ -57,15 +62,24 @@ export async function runPendingConfirmation({
     stepMs,
     finishDelayMs,
     task: async () => {
-      const resultText = await executeAction(claimed);
+      let resultText;
+      try {
+        resultText = await executeAction(claimed);
+      } catch (error) {
+        if (["rewards_create", "rewards_sell"].includes(claimed.kind)) await pendingStore.transition(actionId, userId, "processing", "unknown");
+        else await pendingStore.transition(actionId, userId, "processing", "pending");
+        throw error;
+      }
       await pendingStore.markStatus(actionId, "confirmed");
       return resultText;
     },
     formatResult: (resultText) => ({ text: `✅ ${resultText}` }),
     formatError: (error) => {
-      pendingStore.markStatus(actionId, "pending").catch(() => {});
+      if (["rewards_create", "rewards_sell"].includes(claimed.kind)) {
+        return { text: "⚠️ Hasil penyimpanan voucher belum dapat dipastikan. Periksa Google Sheets sebelum membuat draft baru; jangan simpan ulang secara otomatis." };
+      }
       return {
-        text: `${prev}\n\nGagal menyimpan: ${error.message}\nSilakan klik Simpan lagi atau Batal.`,
+        text: `${prev}\n\nGagal menyimpan: ${redactSecrets(error.message).slice(0, 180)}\nPeriksa tujuan sebelum mencoba lagi agar data tidak tercatat dua kali.`,
         extra: buildConfirmExtra({ id: actionId, kind: claimed.kind }),
       };
     },
@@ -184,8 +198,8 @@ export function registerActionHandlers(bot, { config, pendingStore, trelloServic
         services,
       });
     } catch (error) {
-      console.error("Workspace action callback error:", error);
-      await ctx.answerCbQuery(`Error: ${error.message}`).catch(() => {});
+      logFailure('Workspace action callback', error);
+      await ctx.answerCbQuery('Permintaan gagal. Periksa status sebelum mencoba lagi.').catch(() => {});
     }
   });
 }
